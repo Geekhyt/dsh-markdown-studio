@@ -1919,15 +1919,36 @@ assert.equal(
   await matrixPage.evaluate(() => document.body.removeAttribute('data-ds-dark-theme'));
   await matrixPage.waitForTimeout(120);
 
-  // 2. External Chromium network oracle: Mermaid 11 quoted "img" key triggers 0 outbound SSRF hits
+  // 2. External Chromium network oracle: Mermaid 11 quoted/multi-anchor "img", semicolon classDef & CSS bad-url trigger 0 SSRF hits
   await matrixPage.locator('.cm-content').click();
   await matrixPage.keyboard.press(`${matrixMod}+A`);
   await matrixPage.keyboard.insertText(
-    '# SSRF Probe\n\n```mermaid\nflowchart LR\n  A@{ "img": "https://ssrf-probe.invalid/quoted.png", label: "Safe Node" } --> B[Done]\n```\n\n## Section Two\n\nSelect this exact sentence before opening Outline.',
+    [
+      '# SSRF Probe',
+      '',
+      '```mermaid',
+      'flowchart LR',
+      '  A@{ "img": "https://ssrf-probe.invalid/quoted.png", a: [&x 1, &k img], b: &u "https://ssrf-probe.invalid/multi-anchor.png", *k : *u, label: "Safe Node" } --> B[Done]',
+      '```',
+      '',
+      '```mermaid',
+      'stateDiagram-v2',
+      '  s1 --> s2; classDef x --a:url(data:a"),fill:url("https://ssrf-probe.invalid/state-chained.svg#p")',
+      '  class s1 x',
+      '```',
+      '',
+      '## Section Two',
+      '',
+      'Select this exact sentence before opening Outline.',
+    ].join('\n'),
   );
   await matrixPage.waitForSelector('.mdstudio-preview-article img[alt="Mermaid diagram"]', { timeout: 10000 });
-  await matrixPage.waitForTimeout(200);
-  assert.deepEqual(ssrfHits, [], `Mermaid 11 quoted "img" triggers 0 outbound SSRF requests: ${ssrfHits.join(', ')}`);
+  await matrixPage.waitForTimeout(300);
+  assert.deepEqual(
+    ssrfHits,
+    [],
+    `Mermaid 11 quoted/multi-anchor img & semicolon classDef trigger 0 outbound SSRF requests: ${ssrfHits.join(', ')}`,
+  );
 
   // 3. CodeMirror active selection does not hijack 1st Escape from Outline
   const selLine = matrixPage.locator('.cm-line', { hasText: 'Select this exact sentence' }).first();

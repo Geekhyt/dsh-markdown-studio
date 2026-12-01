@@ -212,6 +212,7 @@ function unwrapParagraphSections(root: HTMLElement): void {
     if (!paragraph || paragraph.tagName !== 'P' || !paragraph.parentNode) return;
     const before = paragraph.ownerDocument.createElement('p');
     if (paragraph.className) before.className = paragraph.className;
+    copyStyleAttr(paragraph, before);
     while (paragraph.firstChild && paragraph.firstChild !== section) {
       before.appendChild(paragraph.firstChild);
     }

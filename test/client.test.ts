@@ -220,4 +220,33 @@ assert.equal(
   'zh',
 );
 
+import { unmountPluginStyles } from '../src/ui/style-lifecycle';
+
+{
+  const g = globalThis as unknown as { window?: Record<string, unknown>; document?: Record<string, unknown> };
+  const prevWin = g.window;
+  const prevDoc = g.document;
+  const fakeWin: Record<string, unknown> = {
+    __MDSTUDIO_MATH__: { cssText: '', render: () => '' },
+    __MDSTUDIO_MERMAID__: { render: async () => '' },
+    __MDSTUDIO_DARKMODE__: { run() {}, reset() {} },
+  };
+  g.window = fakeWin;
+  g.document = {
+    getElementById: () => null,
+    querySelectorAll: () => [],
+  };
+  try {
+    unmountPluginStyles();
+    assert.equal('__MDSTUDIO_MATH__' in fakeWin, false, 'unmountPluginStyles clears __MDSTUDIO_MATH__');
+    assert.equal('__MDSTUDIO_MERMAID__' in fakeWin, false, 'unmountPluginStyles clears __MDSTUDIO_MERMAID__');
+    assert.equal('__MDSTUDIO_DARKMODE__' in fakeWin, false, 'unmountPluginStyles clears __MDSTUDIO_DARKMODE__');
+  } finally {
+    if (prevWin === undefined) delete g.window;
+    else g.window = prevWin;
+    if (prevDoc === undefined) delete g.document;
+    else g.document = prevDoc;
+  }
+}
+
 console.log('ok - client shell & lazy studio chunk register sidebar entry, main panel, and locale dictionaries');

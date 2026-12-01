@@ -27,14 +27,8 @@ export interface StudioShellState {
   overlayEpoch: number;
 }
 
-export type StudioShellAction =
+type StudioShellOverlayAction =
   | { type: 'DISMISS_TRANSIENT'; keepDrawer?: boolean; keepMenu?: boolean }
-  | { type: 'OPEN_CSS_WORKBENCH'; targetId: string | null; draftCss: string }
-  | { type: 'CLOSE_CSS_WORKBENCH' }
-  | { type: 'SET_LIVE_CSS_DRAFT'; css: string }
-  | { type: 'ENTER_IMMERSIVE'; mode: 'write' | 'preview' }
-  | { type: 'SWITCH_IMMERSIVE'; mode: 'write' | 'preview' }
-  | { type: 'EXIT_IMMERSIVE' }
   | { type: 'TOGGLE_DRAWER' }
   | { type: 'OPEN_DRAWER_TAB'; tab: 'theme' | 'help' }
   | { type: 'SET_DRAWER_TAB'; tab: 'theme' | 'help' }
@@ -42,6 +36,16 @@ export type StudioShellAction =
   | { type: 'SET_MENU_OPEN'; open: boolean }
   | { type: 'TOGGLE_OUTLINE' }
   | { type: 'SET_OUTLINE_OPEN'; open: boolean };
+
+type StudioShellModeAction =
+  | { type: 'OPEN_CSS_WORKBENCH'; targetId: string | null; draftCss: string }
+  | { type: 'CLOSE_CSS_WORKBENCH' }
+  | { type: 'SET_LIVE_CSS_DRAFT'; css: string }
+  | { type: 'ENTER_IMMERSIVE'; mode: 'write' | 'preview' }
+  | { type: 'SWITCH_IMMERSIVE'; mode: 'write' | 'preview' }
+  | { type: 'EXIT_IMMERSIVE' };
+
+export type StudioShellAction = StudioShellOverlayAction | StudioShellModeAction;
 
 export function initialStudioShellState(): StudioShellState {
   return {
@@ -70,7 +74,20 @@ function dismissShellTransient(
   };
 }
 
-function reduceShellOverlayAction(state: StudioShellState, action: StudioShellAction): StudioShellState | null {
+function isShellOverlayAction(action: StudioShellAction): action is StudioShellOverlayAction {
+  return (
+    action.type === 'DISMISS_TRANSIENT' ||
+    action.type === 'TOGGLE_DRAWER' ||
+    action.type === 'OPEN_DRAWER_TAB' ||
+    action.type === 'SET_DRAWER_TAB' ||
+    action.type === 'CLOSE_DRAWER' ||
+    action.type === 'SET_MENU_OPEN' ||
+    action.type === 'TOGGLE_OUTLINE' ||
+    action.type === 'SET_OUTLINE_OPEN'
+  );
+}
+
+function reduceShellOverlayAction(state: StudioShellState, action: StudioShellOverlayAction): StudioShellState {
   switch (action.type) {
     case 'DISMISS_TRANSIENT':
       return dismissShellTransient(state, action);
@@ -100,15 +117,14 @@ function reduceShellOverlayAction(state: StudioShellState, action: StudioShellAc
       return { ...state, outlineOpen: !state.outlineOpen };
     case 'SET_OUTLINE_OPEN':
       return state.outlineOpen === action.open ? state : { ...state, outlineOpen: action.open };
-    default:
-      return null;
+    default: {
+      const _exhaustive: never = action;
+      return _exhaustive;
+    }
   }
 }
 
-/** Single runtime reducer owning all Studio shell overlays, drawer, CSS workbench, and immersive mode. */
-export function reduceStudioShellState(state: StudioShellState, action: StudioShellAction): StudioShellState {
-  const overlayNext = reduceShellOverlayAction(state, action);
-  if (overlayNext) return overlayNext;
+function reduceShellModeAction(state: StudioShellState, action: StudioShellModeAction): StudioShellState {
   switch (action.type) {
     case 'OPEN_CSS_WORKBENCH':
       return {
@@ -139,9 +155,15 @@ export function reduceStudioShellState(state: StudioShellState, action: StudioSh
       return { ...dismissShellTransient(state), immersive: action.mode };
     case 'EXIT_IMMERSIVE':
       return { ...dismissShellTransient(state), immersive: null };
-    default:
-      return state;
+    default: {
+      const _exhaustive: never = action;
+      return _exhaustive;
+    }
   }
+}
+
+export function reduceStudioShellState(state: StudioShellState, action: StudioShellAction): StudioShellState {
+  return isShellOverlayAction(action) ? reduceShellOverlayAction(state, action) : reduceShellModeAction(state, action);
 }
 
 export const NARROW_CONTAINER_PX = 720;
@@ -168,33 +190,44 @@ export interface StudioSurfaceState {
   bubbleVisible: boolean;
 }
 
-export type StudioSurfaceEvent =
-  | { type: 'SET_VIEW'; view: SurfaceViewMode }
-  | { type: 'EXTERNAL_VIEW_CHANGE'; view: SurfaceViewMode }
-  | { type: 'RESIZE'; narrow: boolean }
-  | { type: 'OPEN_CSS_WORKBENCH' }
-  | { type: 'CLOSE_CSS_WORKBENCH' }
-  | { type: 'ENTER_IMMERSIVE' }
-  | { type: 'SWITCH_IMMERSIVE'; mode: 'write' | 'preview' }
-  | { type: 'EXIT_IMMERSIVE' }
+type StudioModalEvent =
+  | { type: 'OPEN_PARENT_MODAL'; modal: Exclude<ParentModalKind, 'none'> }
+  | { type: 'CLOSE_PARENT_MODAL' }
+  | { type: 'OPEN_CHILD_MODAL'; modal: Exclude<ChildModalKind, 'none'> }
+  | { type: 'CLOSE_CHILD_MODAL' };
+
+type StudioOverlayEvent =
   | { type: 'TOGGLE_MENU' }
   | { type: 'TOGGLE_DRAWER' }
   | { type: 'OPEN_SLASH' }
   | { type: 'TOGGLE_OUTLINE' }
   | { type: 'OPEN_SEARCH' }
-  | { type: 'START_AI' }
-  | { type: 'AI_READY' }
-  | { type: 'AI_ERROR' }
-  | { type: 'CANCEL_AI' }
-  | { type: 'OPEN_PARENT_MODAL'; modal: Exclude<ParentModalKind, 'none'> }
-  | { type: 'CLOSE_PARENT_MODAL' }
-  | { type: 'OPEN_CHILD_MODAL'; modal: Exclude<ChildModalKind, 'none'> }
-  | { type: 'CLOSE_CHILD_MODAL' }
   | { type: 'SHOW_BUBBLE' }
-  | { type: 'SCROLL_EDITOR' }
+  | { type: 'SCROLL_EDITOR' };
+
+type StudioAiEvent = { type: 'START_AI' } | { type: 'AI_READY' } | { type: 'AI_ERROR' } | { type: 'CANCEL_AI' };
+
+type StudioViewWorkbenchEvent =
+  | { type: 'SET_VIEW'; view: SurfaceViewMode }
+  | { type: 'EXTERNAL_VIEW_CHANGE'; view: SurfaceViewMode }
+  | { type: 'RESIZE'; narrow: boolean }
+  | { type: 'OPEN_CSS_WORKBENCH' }
+  | { type: 'CLOSE_CSS_WORKBENCH' };
+
+type StudioCoreSurfaceEvent =
+  | { type: 'ENTER_IMMERSIVE' }
+  | { type: 'SWITCH_IMMERSIVE'; mode: 'write' | 'preview' }
+  | { type: 'EXIT_IMMERSIVE' }
   | { type: 'RESET_EDITOR' }
   | { type: 'REPLACE_DOCUMENT' }
   | { type: 'ESCAPE'; target: 'editor' | 'drawer' | 'document' };
+
+export type StudioSurfaceEvent =
+  | StudioModalEvent
+  | StudioOverlayEvent
+  | StudioAiEvent
+  | StudioViewWorkbenchEvent
+  | StudioCoreSurfaceEvent;
 
 export function shouldApplyAiPreview(cssOpen: boolean, hasAiSession: boolean): boolean {
   return !cssOpen && hasAiSession;
@@ -285,12 +318,14 @@ export function resolveEditorEscapeOutcome(flags: {
   showMarkdownEditor: boolean;
   searchOpen: boolean;
   hasAiSession: boolean;
+  bubbleVisible?: boolean;
   fullscreenDrawer?: boolean;
 }): EditorEscapeOutcome {
   if (flags.menuOpen || flags.hasDomMenu || flags.outlineOpen || flags.fullscreenDrawer) return 'defer';
   if (!flags.showMarkdownEditor) return false;
   if (flags.searchOpen) return 'close-search';
   if (flags.hasAiSession) return 'cancel-ai';
+  if (flags.bubbleVisible) return 'defer';
   return false;
 }
 
@@ -442,12 +477,53 @@ function applyEscape(state: StudioSurfaceState, target: 'editor' | 'drawer' | 'd
       return { ...state, bubbleVisible: false };
     case 'exit-immersive':
       return { ...dismissTransient(state, { keepSearch: state.view !== 'preview' }), immersive: null };
-    default:
+    case 'none':
       return state;
+    default: {
+      const _exhaustive: never = action;
+      return _exhaustive;
+    }
   }
 }
 
-function stepModalEvent(state: StudioSurfaceState, event: StudioSurfaceEvent): StudioSurfaceState | null {
+function isModalEvent(event: StudioSurfaceEvent): event is StudioModalEvent {
+  return (
+    event.type === 'OPEN_PARENT_MODAL' ||
+    event.type === 'CLOSE_PARENT_MODAL' ||
+    event.type === 'OPEN_CHILD_MODAL' ||
+    event.type === 'CLOSE_CHILD_MODAL'
+  );
+}
+
+function isOverlayEvent(event: StudioSurfaceEvent): event is StudioOverlayEvent {
+  return (
+    event.type === 'TOGGLE_MENU' ||
+    event.type === 'TOGGLE_DRAWER' ||
+    event.type === 'OPEN_SLASH' ||
+    event.type === 'TOGGLE_OUTLINE' ||
+    event.type === 'OPEN_SEARCH' ||
+    event.type === 'SHOW_BUBBLE' ||
+    event.type === 'SCROLL_EDITOR'
+  );
+}
+
+function isAiEvent(event: StudioSurfaceEvent): event is StudioAiEvent {
+  return (
+    event.type === 'START_AI' || event.type === 'AI_READY' || event.type === 'AI_ERROR' || event.type === 'CANCEL_AI'
+  );
+}
+
+function isViewOrWorkbenchEvent(event: StudioSurfaceEvent): event is StudioViewWorkbenchEvent {
+  return (
+    event.type === 'SET_VIEW' ||
+    event.type === 'EXTERNAL_VIEW_CHANGE' ||
+    event.type === 'RESIZE' ||
+    event.type === 'OPEN_CSS_WORKBENCH' ||
+    event.type === 'CLOSE_CSS_WORKBENCH'
+  );
+}
+
+function stepModalEvent(state: StudioSurfaceState, event: StudioModalEvent): StudioSurfaceState {
   switch (event.type) {
     case 'OPEN_PARENT_MODAL': {
       const allowedInImmersive = event.modal === 'skills' && state.immersive === 'write';
@@ -460,12 +536,14 @@ function stepModalEvent(state: StudioSurfaceState, event: StudioSurfaceEvent): S
       return { ...state, childModal: event.modal, bubbleVisible: false };
     case 'CLOSE_CHILD_MODAL':
       return { ...state, childModal: 'none' };
-    default:
-      return null;
+    default: {
+      const _exhaustive: never = event;
+      return _exhaustive;
+    }
   }
 }
 
-function stepOverlayEvent(state: StudioSurfaceState, event: StudioSurfaceEvent): StudioSurfaceState | null {
+function stepOverlayEvent(state: StudioSurfaceState, event: StudioOverlayEvent): StudioSurfaceState {
   const panes = computePaneVisibility(state.immersive, state.view, state.cssWorkbenchOpen);
   switch (event.type) {
     case 'TOGGLE_MENU':
@@ -498,30 +576,33 @@ function stepOverlayEvent(state: StudioSurfaceState, event: StudioSurfaceEvent):
       return { ...state, bubbleVisible: true };
     case 'SCROLL_EDITOR':
       return { ...state, slashOpen: false, bubbleVisible: false };
-    default:
-      return null;
+    default: {
+      const _exhaustive: never = event;
+      return _exhaustive;
+    }
   }
 }
 
-function stepAiEvent(state: StudioSurfaceState, event: StudioSurfaceEvent): StudioSurfaceState | null {
+function stepAiEvent(state: StudioSurfaceState, event: StudioAiEvent): StudioSurfaceState {
   const panes = computePaneVisibility(state.immersive, state.view, state.cssWorkbenchOpen);
-  if (event.type === 'START_AI') {
-    if (!panes.showMarkdownEditor || hasSurfaceModal(state)) return state;
-    return { ...state, aiSession: 'streaming', slashOpen: false, bubbleVisible: false };
+  switch (event.type) {
+    case 'START_AI':
+      if (!panes.showMarkdownEditor || hasSurfaceModal(state)) return state;
+      return { ...state, aiSession: 'streaming', slashOpen: false, bubbleVisible: false };
+    case 'AI_READY':
+      return state.aiSession === 'streaming' ? { ...state, aiSession: 'ready' } : state;
+    case 'AI_ERROR':
+      return state.aiSession === 'streaming' ? { ...state, aiSession: 'error' } : state;
+    case 'CANCEL_AI':
+      return { ...state, aiSession: 'none' };
+    default: {
+      const _exhaustive: never = event;
+      return _exhaustive;
+    }
   }
-  if (event.type === 'AI_READY') {
-    return state.aiSession === 'streaming' ? { ...state, aiSession: 'ready' } : state;
-  }
-  if (event.type === 'AI_ERROR') {
-    return state.aiSession === 'streaming' ? { ...state, aiSession: 'error' } : state;
-  }
-  if (event.type === 'CANCEL_AI') {
-    return { ...state, aiSession: 'none' };
-  }
-  return null;
 }
 
-function stepViewOrWorkbenchEvent(state: StudioSurfaceState, event: StudioSurfaceEvent): StudioSurfaceState | null {
+function stepViewOrWorkbenchEvent(state: StudioSurfaceState, event: StudioViewWorkbenchEvent): StudioSurfaceState {
   switch (event.type) {
     case 'SET_VIEW': {
       if (state.immersive || hasSurfaceModal(state)) return state;
@@ -567,18 +648,14 @@ function stepViewOrWorkbenchEvent(state: StudioSurfaceState, event: StudioSurfac
     }
     case 'CLOSE_CSS_WORKBENCH':
       return { ...state, cssWorkbenchOpen: false };
-    default:
-      return null;
+    default: {
+      const _exhaustive: never = event;
+      return _exhaustive;
+    }
   }
 }
 
-export function stepStudioSurface(state: StudioSurfaceState, event: StudioSurfaceEvent): StudioSurfaceState {
-  const handled =
-    stepModalEvent(state, event) ??
-    stepOverlayEvent(state, event) ??
-    stepAiEvent(state, event) ??
-    stepViewOrWorkbenchEvent(state, event);
-  if (handled) return handled;
+function stepCoreSurfaceEvent(state: StudioSurfaceState, event: StudioCoreSurfaceEvent): StudioSurfaceState {
   switch (event.type) {
     case 'ENTER_IMMERSIVE': {
       if (hasSurfaceModal(state)) return state;
@@ -600,9 +677,19 @@ export function stepStudioSurface(state: StudioSurfaceState, event: StudioSurfac
       };
     case 'ESCAPE':
       return applyEscape(state, event.target);
-    default:
-      return state;
+    default: {
+      const _exhaustive: never = event;
+      return _exhaustive;
+    }
   }
+}
+
+export function stepStudioSurface(state: StudioSurfaceState, event: StudioSurfaceEvent): StudioSurfaceState {
+  if (isModalEvent(event)) return stepModalEvent(state, event);
+  if (isOverlayEvent(event)) return stepOverlayEvent(state, event);
+  if (isAiEvent(event)) return stepAiEvent(state, event);
+  if (isViewOrWorkbenchEvent(event)) return stepViewOrWorkbenchEvent(state, event);
+  return stepCoreSurfaceEvent(state, event);
 }
 
 const STUDIO_INVARIANTS: ReadonlyArray<readonly [string, (state: StudioSurfaceState) => boolean]> = [

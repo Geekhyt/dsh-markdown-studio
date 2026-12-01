@@ -54,6 +54,34 @@ function hasClosingQuote(text: string, from: number, quote: string): boolean {
   return false;
 }
 
+function findUnquotedUrlEnd(text: string, openIndex: number): number {
+  for (let i = openIndex + 1; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '\\') {
+      i = skipCssEscape(text, i);
+      continue;
+    }
+    if (ch === ')') return i;
+  }
+  return text.length;
+}
+
+/**
+ * Per CSS Syntax Level 3 §4.3.6, an unquoted `url(...)` token never enters quoted-string mode:
+ * encountering `"` or `'` enters `<bad-url-token>` recovery that terminates at the next unescaped `)`.
+ */
+function skipUnquotedUrlToken(text: string, openIndex: number): number {
+  if (text[openIndex] !== '(') return -1;
+  const ident = scanIdentBeforeParen(text, 0, openIndex);
+  if (!ident.rawName || decodeCssEscapes(ident.rawName).trim().toLowerCase() !== 'url') return -1;
+  let j = openIndex + 1;
+  while (j < text.length && /[ \t\r\n\f]/.test(text[j])) j++;
+  const first = text[j];
+  if (first === '"' || first === "'") return -1;
+  if (first === '/' && text[j + 1] === '*') return -1;
+  return findUnquotedUrlEnd(text, openIndex);
+}
+
 function findBalancedParenEnd(text: string, openIndex: number): number {
   let depth = 1;
   let quote = '';
@@ -141,8 +169,14 @@ function extractFunctionCandidates(body: string): string[] {
       if (hasClosingQuote(body, i + 1, ch)) quote = ch;
       continue;
     }
-    if (ch === '(') depth++;
-    else if (ch === ')' && depth > 0) depth--;
+    if (ch === '(') {
+      const urlEnd = skipUnquotedUrlToken(body, i);
+      if (urlEnd >= 0) {
+        i = urlEnd;
+        continue;
+      }
+      depth++;
+    } else if (ch === ')' && depth > 0) depth--;
     else if (ch === ',' && depth === 0) {
       out.push(body.slice(start, i));
       start = i + 1;
@@ -210,7 +244,9 @@ function findNextFunctionCall(
       CSS_MULTI_URL_FUNCS.has(fnName) ||
       (includeDynamic && DYNAMIC_CSS_URL_FUNCS.has(fnName))
     ) {
-      return { start: ident.start, fnName, rawName: ident.rawName, open: i, close: findBalancedParenEnd(text, i) };
+      const unquotedEnd = fnName === 'url' ? skipUnquotedUrlToken(text, i) : -1;
+      const close = unquotedEnd >= 0 ? unquotedEnd : findBalancedParenEnd(text, i);
+      return { start: ident.start, fnName, rawName: ident.rawName, open: i, close };
     }
   }
   return null;
@@ -275,6 +311,13 @@ function stripCssStringsForImportProbe(raw: string): string {
     if (ch === '\\') {
       i = skipCssEscape(raw, i);
       continue;
+    }
+    if (ch === '(') {
+      const urlEnd = skipUnquotedUrlToken(raw, i);
+      if (urlEnd >= 0) {
+        i = urlEnd;
+        continue;
+      }
     }
     if (ch === '"' || ch === "'") {
       const end = readQuotedStringEnd(raw, i);
@@ -353,8 +396,14 @@ function splitCssSegments(css: string): string[] {
       i = skipCssComment(css, i);
       continue;
     }
-    if (ch === '(') depth++;
-    else if (ch === ')' && depth > 0) depth--;
+    if (ch === '(') {
+      const urlEnd = skipUnquotedUrlToken(css, i);
+      if (urlEnd >= 0) {
+        i = urlEnd;
+        continue;
+      }
+      depth++;
+    } else if (ch === ')' && depth > 0) depth--;
     else if (depth === 0 && (ch === ';' || ch === '{' || ch === '}')) {
       parts.push(css.slice(start, i), ch);
       start = i + 1;
@@ -397,6 +446,13 @@ export function stripCssComments(css: string, replacement = ' '): string {
       if (hasClosingQuote(text, i + 1, ch)) quote = ch;
       continue;
     }
+    if (ch === '(') {
+      const urlEnd = skipUnquotedUrlToken(text, i);
+      if (urlEnd >= 0) {
+        i = urlEnd;
+        continue;
+      }
+    }
     if (ch === '/' && text[i + 1] === '*') {
       out += text.slice(start, i) + replacement;
       i = skipCssComment(text, i);
@@ -430,7 +486,14 @@ export function splitCssTopLevel(text: string, separator: string): string[] {
       i = skipCssComment(text, i);
       continue;
     }
-    if (ch === '(' || ch === '[' || ch === '{') depth++;
+    if (ch === '(') {
+      const urlEnd = skipUnquotedUrlToken(text, i);
+      if (urlEnd >= 0) {
+        i = urlEnd;
+        continue;
+      }
+      depth++;
+    } else if (ch === '[' || ch === '{') depth++;
     else if (ch === ')' || ch === ']' || ch === '}') depth = Math.max(0, depth - 1);
     else if (ch === separator && depth === 0) {
       parts.push(text.slice(start, i));

@@ -184,39 +184,47 @@ function decodeYamlScalar(raw: string): string {
 
 function collectYamlAnchors(entries: string[]): Map<string, string> {
   const anchors = new Map<string, string>();
+  const re = /&([^\s,{}[\]:]+)[ \t]+((?:"(?:\\.|[^"\\])*"|'(?:''|[^'])*'|[^\n,{}[\]]+))/g;
   for (const entry of entries) {
-    const m = /&([^\s,{}[\]:]+)\s+([^\n,{}[\]]+)/.exec(entry);
-    if (m) anchors.set(m[1], decodeYamlScalar(m[2]));
+    re.lastIndex = 0;
+    let match: RegExpExecArray | null;
+    while ((match = re.exec(entry)) !== null) {
+      anchors.set(match[1], decodeYamlScalar(match[2]));
+    }
   }
   return anchors;
 }
 
-function parseQuotedYamlKey(rest: string, explicit: boolean): { key: string; explicitOnly: boolean; aliased: boolean } {
+function parseQuotedYamlKey(
+  rest: string,
+  explicit: boolean,
+): { key: string; explicitOnly: boolean; aliased: boolean; unresolvedAlias: boolean } {
   const end = scanQuotedEnd(rest, 0);
   const rawKey = rest.slice(1, end);
   const after = rest.slice(end + 1).trimStart();
   const decoded = rest[0] === '"' ? decodeYamlDoubleQuoted(rawKey) : rawKey.replace(/''/g, "'");
-  if (after.startsWith(':')) return { key: decoded, explicitOnly: false, aliased: false };
-  return { key: explicit ? decoded : '', explicitOnly: explicit && !after, aliased: false };
+  if (after.startsWith(':')) return { key: decoded, explicitOnly: false, aliased: false, unresolvedAlias: false };
+  return { key: explicit ? decoded : '', explicitOnly: explicit && !after, aliased: false, unresolvedAlias: false };
 }
 
 function parseYamlEntryKey(
   entry: string,
   anchors: ReadonlyMap<string, string>,
-): { key: string; explicitOnly: boolean; aliased: boolean } {
+): { key: string; explicitOnly: boolean; aliased: boolean; unresolvedAlias: boolean } {
   let rest = entry.trim();
   const explicit = /^\?(?:\s|$)/.test(rest);
   if (explicit) rest = rest.slice(1).trimStart();
   rest = stripYamlNodeProps(rest);
-  if (!rest) return { key: '', explicitOnly: false, aliased: false };
+  if (!rest) return { key: '', explicitOnly: false, aliased: false, unresolvedAlias: false };
   if (rest[0] === '"' || rest[0] === "'") return parseQuotedYamlKey(rest, explicit);
   const colon = rest.indexOf(':');
   const rawKey = colon > 0 ? rest.slice(0, colon).trim() : explicit ? rest : '';
   const explicitOnly = colon <= 0 && explicit;
   if (rawKey.startsWith('*')) {
-    return { key: anchors.get(rawKey.slice(1).trim()) || rawKey, explicitOnly, aliased: true };
+    const resolved = anchors.get(rawKey.slice(1).trim());
+    return { key: resolved ?? rawKey, explicitOnly, aliased: true, unresolvedAlias: resolved === undefined };
   }
-  return { key: rawKey, explicitOnly, aliased: false };
+  return { key: rawKey, explicitOnly, aliased: false, unresolvedAlias: false };
 }
 
 function stripNestedFlowMappings(entry: string): string {
@@ -253,12 +261,7 @@ function stripImgFromDirectiveBody(body: string): string {
     }
     const parsed = parseYamlEntryKey(entry, anchors);
     const keyLower = parsed.key.trim().toLowerCase();
-    if (keyLower === 'img' || keyLower === '<<') {
-      skipNextValue = parsed.explicitOnly;
-      continue;
-    }
-    // Fail-closed: strip unresolved YAML alias keys whose value contains a URL scheme.
-    if (parsed.aliased && /(?:https?:|data:|\/\/)/i.test(entry)) {
+    if (keyLower === 'img' || keyLower === '<<' || parsed.unresolvedAlias) {
       skipNextValue = parsed.explicitOnly;
       continue;
     }
@@ -295,14 +298,59 @@ const MERMAID_SEQ_DETAILS_RE = /^[ \t]*details(?:\s+[^:{[\n]+)?\s*[:{[]/i;
 const DANGEROUS_INLINE_HTML_RE =
   /<\/?(?:img|iframe|script|object|embed|link|style|audio|video|source|base|meta)\b[^>]*>/gi;
 
+const MERMAID_DIRECTIVE_START_RE = /^[ \t]*(?:classDef|style|linkStyle|details|properties)\b/i;
+
+function splitMermaidDirectiveSegments(line: string): string[] {
+  if (!line.includes(';')) return [line];
+  const segments: string[] = [];
+  let start = 0;
+  let quote = '';
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (quote) {
+      if (ch === '\\') i++;
+      else if (ch === quote) quote = '';
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      continue;
+    }
+    if (ch === ';' && MERMAID_DIRECTIVE_START_RE.test(line.slice(i + 1))) {
+      segments.push(line.slice(start, i));
+      start = i + 1;
+    }
+  }
+  segments.push(line.slice(start));
+  return segments;
+}
+
+function scrubStyleDeclSegment(segment: string): string {
+  const decls = segment.split(';');
+  const kept: string[] = [];
+  for (const decl of decls) {
+    const trimmed = decl.trim();
+    if (!trimmed) continue;
+    if (hasExternalCssUrl(trimmed)) continue;
+    const clean = stripExternalCssUrls(trimmed).trim();
+    if (clean) kept.push(clean);
+  }
+  return kept.join(';');
+}
+
 function scrubStyleDeclList(raw: string): string {
   const parts = raw.split(',');
   const kept: string[] = [];
   for (const part of parts) {
     const trimmed = part.trim();
     if (!trimmed) continue;
-    if (hasExternalCssUrl(trimmed)) continue;
-    const clean = stripExternalCssUrls(trimmed).trim();
+    if (!trimmed.includes(';')) {
+      if (hasExternalCssUrl(trimmed)) continue;
+      const clean = stripExternalCssUrls(trimmed).trim();
+      if (clean) kept.push(clean);
+      continue;
+    }
+    const clean = scrubStyleDeclSegment(trimmed);
     if (clean) kept.push(clean);
   }
   return kept.join(',');
@@ -327,6 +375,18 @@ function scrubSequencePropsJson(raw: string): string {
   }
 }
 
+function sanitizeMermaidStatement(statement: string): string | null {
+  if (MERMAID_SEQ_DETAILS_RE.test(statement)) return null;
+  const propsMatch = MERMAID_SEQ_PROPS_RE.exec(statement);
+  if (propsMatch) return propsMatch[1] + scrubSequencePropsJson(propsMatch[2]);
+  const styleMatch = MERMAID_STYLE_LINE_RE.exec(statement);
+  if (styleMatch) {
+    const scrubbed = scrubStyleDeclList(styleMatch[2]);
+    return scrubbed ? styleMatch[1] + scrubbed : null;
+  }
+  return statement.replace(DANGEROUS_INLINE_HTML_RE, '');
+}
+
 /**
  * Pre-render Mermaid source sanitizer: neutralizes all known pre-sanitization
  * SSRF & DOM-read vectors across flowchart, sequenceDiagram, stateDiagram-v2,
@@ -337,19 +397,18 @@ export function sanitizeMermaidSource(source: string): string {
   const lines = withoutDirectives.split('\n');
   const safeLines: string[] = [];
   for (const line of lines) {
-    if (MERMAID_SEQ_DETAILS_RE.test(line)) continue;
-    const propsMatch = MERMAID_SEQ_PROPS_RE.exec(line);
-    if (propsMatch) {
-      safeLines.push(propsMatch[1] + scrubSequencePropsJson(propsMatch[2]));
+    const segments = splitMermaidDirectiveSegments(line);
+    if (segments.length === 1) {
+      const clean = sanitizeMermaidStatement(line);
+      if (clean !== null) safeLines.push(clean);
       continue;
     }
-    const styleMatch = MERMAID_STYLE_LINE_RE.exec(line);
-    if (styleMatch) {
-      const scrubbed = scrubStyleDeclList(styleMatch[2]);
-      if (scrubbed) safeLines.push(styleMatch[1] + scrubbed);
-      continue;
+    const keptSegments: string[] = [];
+    for (const seg of segments) {
+      const clean = sanitizeMermaidStatement(seg);
+      if (clean !== null && clean.trim()) keptSegments.push(clean);
     }
-    safeLines.push(line.replace(DANGEROUS_INLINE_HTML_RE, ''));
+    if (keptSegments.length) safeLines.push(keptSegments.join(';'));
   }
   return safeLines.join('\n');
 }

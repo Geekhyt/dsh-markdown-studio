@@ -799,9 +799,9 @@ assert.deepEqual(unusedLocaleKeys, [], 'every locale key is referenced by runtim
 // TypeScript `as` cast high-water-mark ratchet & lint/type suppression ban across production files.
 // Lower these ceilings whenever legacy casts are replaced (see .agents/skills/typescript-discipline/SKILL.md).
 {
-  const MAX_PROD_NON_CONST_AS = 140;
-  const MAX_DOMAIN_NON_CONST_AS = 7;
-  const MAX_PROD_DOUBLE_AS = 13;
+  const MAX_PROD_NON_CONST_AS = 132;
+  const MAX_DOMAIN_NON_CONST_AS = 5;
+  const MAX_PROD_DOUBLE_AS = 9;
   const prodFiles = [...files('src'), ...files('host'), 'index.ts'];
   let totalNonConstAs = 0;
   let domainNonConstAs = 0;

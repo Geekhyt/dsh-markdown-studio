@@ -297,6 +297,27 @@ assert.ok(headingMs < 150, `markdownHeadings(10k) within budget (${headingMs.toF
 assert.ok(inlineMs < 2500, `inlineCss(10k in JSDOM) within budget (${inlineMs.toFixed(1)}ms < 2500ms)`);
 assert.ok(diffMs < 150, `computeTextDiff(1.2k) within budget (${diffMs.toFixed(1)}ms < 150ms)`);
 
+// Linear-time ReDoS regression probes for table separator & HTML markup highlighter
+{
+  const tSep = performance.now();
+  engine.renderMarkdown('a|b\n' + ' '.repeat(40_000) + '!|');
+  const sepMs = performance.now() - tSep;
+  assert.ok(sepMs < 100, `isTableSeparatorLine stays linear on 40k spaces (${sepMs.toFixed(1)}ms < 100ms)`);
+
+  const tTags = performance.now();
+  engine.renderMarkdown('```html\n' + '<a'.repeat(40_000) + '\n```');
+  const tagsMs = performance.now() - tTags;
+  assert.ok(tagsMs < 100, `highlightMarkup stays linear on 40k unclosed tags (${tagsMs.toFixed(1)}ms < 100ms)`);
+
+  const tComments = performance.now();
+  engine.renderMarkdown('```html\n' + '<!--'.repeat(40_000) + '\n```');
+  const commentsMs = performance.now() - tComments;
+  assert.ok(
+    commentsMs < 100,
+    `highlightMarkup stays linear on 40k unclosed HTML comments (${commentsMs.toFixed(1)}ms < 100ms)`,
+  );
+}
+
 console.log(
   `ok - fuzz & perf budgets passed (300 MD fuzz + 200 CSS fuzz + ReDoS probes; ` +
     `${largeDoc.length} chars: parse=${parseMs.toFixed(1)}ms, headings=${headingMs.toFixed(1)}ms, inline=${inlineMs.toFixed(1)}ms, diff=${diffMs.toFixed(1)}ms)`,

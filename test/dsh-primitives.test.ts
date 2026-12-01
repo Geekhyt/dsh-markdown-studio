@@ -1345,4 +1345,24 @@ const h = React.createElement;
   console.log('ok - FallbackModal drag-out scrim guard, FallbackMenu ArrowUp/Tab, and right-side Tooltip');
 }
 
+// F12b regression: isReactComponent rejects React elements so createDshBridge falls back safely
+{
+  const brokenPrimitives = { Button: h('button', null, 'NotAComponent') } as unknown as DshPrimitivesModule;
+  const safeBridge = createDshBridge(React, brokenPrimitives);
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const root = ReactDOM.createRoot(host);
+  await act(async () => {
+    root.render(h(safeBridge.Button, { onClick: () => {} }, 'Fallback OK'));
+  });
+  assert.ok(
+    host.textContent?.includes('Fallback OK'),
+    'createDshBridge rejects React elements and renders FallbackButton',
+  );
+  await act(async () => {
+    root.unmount();
+  });
+  host.remove();
+}
+
 win.close();

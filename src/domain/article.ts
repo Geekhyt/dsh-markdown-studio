@@ -91,7 +91,7 @@ export function parseFrontmatterBlock(
   if (!match) return null;
   const rawBlock = match[1] ?? '';
   const lines = rawBlock ? rawBlock.split(/\r?\n/) : [];
-  const meta: Record<string, string> = Object.create(null) as Record<string, string>;
+  const meta: Record<string, string> = Object.create(null);
   let lastKey = '';
   for (let i = 0; i < lines.length; i++) {
     const raw = lines[i];

@@ -550,6 +550,7 @@ const fileReport = exploreStateSpace<FileSessionState, FileSessionEvent>({
       s.generation,
       s.reloadSeq,
       +s.restoring,
+      s.restoringHandle ?? '-',
       s.permission,
       +s.conflict,
       +s.dirtyDisk,
@@ -624,6 +625,27 @@ assert.equal(normalizePermissionState('prompt'), 'prompt');
   f = stepFileSession(f, { type: 'AUTOSAVE_FIRE' });
   f = stepFileSession(f, { type: 'WRITE_COMPLETE' });
   assert.equal(f.diskContent.fileA, diskOriginal, 'disk file remains untouched after cross-tab storage sync');
+  assert.deepEqual(checkFileSessionInvariants(f), []);
+
+  // 5. Cross-tab storage sync arriving BEFORE async restore completes cancels in-flight restore (F5)
+  f = initialFileSessionState();
+  assert.equal(f.linkedHandle, 'none', 'initial state has no linked handle before async IDB restore completes');
+  assert.equal(f.restoring, true, 'initial state is restoring');
+  f = stepFileSession(f, { type: 'EXTERNAL_STORAGE_SYNC', markdownChanged: true });
+  f = stepFileSession(f, { type: 'RESTORE_DONE' });
+  assert.equal(f.linkedHandle, 'none', 'in-flight restore is cancelled when cross-tab markdown sync arrives first');
+  assert.equal(f.restoring, false, 'restore flag clears after cancellation');
+  assert.deepEqual(checkFileSessionInvariants(f), []);
+
+  // 6. In-flight manual save completing while newer edit is pending keeps dirtyDisk and autosave armed (F6)
+  f = stepFileSession(initialFileSessionState(), { type: 'RESTORE_DONE' });
+  f = stepFileSession(f, { type: 'EDIT_DOC' });
+  f = stepFileSession(f, { type: 'MANUAL_SAVE', overwrite: false });
+  f = stepFileSession(f, { type: 'EDIT_DOC' });
+  assert.equal(f.autosaveArmedFor, 'doc1', 'newer edit arms autosave while manual save is in flight');
+  f = stepFileSession(f, { type: 'WRITE_COMPLETE' });
+  assert.equal(f.dirtyDisk, true, 'newer edit keeps dirtyDisk true after older write finishes');
+  assert.equal(f.autosaveArmedFor, 'doc1', 'older write completion does not cancel newer edit autosave timer');
   assert.deepEqual(checkFileSessionInvariants(f), []);
 
   // Negative self-tests: prove every file-session invariant rejects synthetic broken states (non-vacuity)

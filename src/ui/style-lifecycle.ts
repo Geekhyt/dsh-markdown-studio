@@ -67,8 +67,8 @@ export function unmountPluginStyles(): void {
     if (typeof candidate.remove === 'function') candidate.remove();
   });
   if (typeof window !== 'undefined') {
-    const win = window as unknown as Record<string, unknown>;
-    delete win.__MDSTUDIO_MATH__;
-    delete win.__MDSTUDIO_MERMAID__;
+    delete window.__MDSTUDIO_MATH__;
+    delete window.__MDSTUDIO_MERMAID__;
+    delete window.__MDSTUDIO_DARKMODE__;
   }
 }

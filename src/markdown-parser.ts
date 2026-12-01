@@ -2,10 +2,10 @@ import { parseFrontmatterBlock } from './domain/article';
 import { sanitizeImageUrl, sanitizeLinkUrl } from './domain/urls';
 
 /*
- * Markdown Studio engine.
+ * Markdown Studio parser.
  *
- * Pure Markdown parsing and HTML generation, plus the DOM-only CSS inliner.
- * This module is strict TypeScript and has no React or application imports.
+ * Pure Markdown parsing and HTML generation.
+ * This module is strict TypeScript and has no React, DOM, or application imports.
  */
 
 export interface RenderOptions {
@@ -280,21 +280,49 @@ function highlightAttrs(source: string): string {
   return out;
 }
 
+const MARKUP_TAG_HEAD_RE = /^<\/?[A-Za-z][\w:-]*/;
+
 function highlightMarkup(code: string): string {
-  const re = /(<!--[\s\S]*?-->)|(<\/?)([A-Za-z][\w:-]*)([^>]*?)(\/?>)/g;
   let out = '';
   let last = 0;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(code)) !== null) {
-    out += escapeHtml(code.slice(last, m.index));
-    if (m[1]) {
-      out += tokenSpan('comment', m[1]);
-    } else {
-      out += '<span class="mdstudio-tok-tag">' + escapeHtml(m[2] + m[3]) + '</span>';
-      out += highlightAttrs(m[4]);
-      out += '<span class="mdstudio-tok-tag">' + escapeHtml(m[5]) + '</span>';
+  let i = 0;
+  let noMoreComments = false;
+  while (i < code.length) {
+    const lt = code.indexOf('<', i);
+    if (lt < 0) break;
+    if (!noMoreComments && code.startsWith('<!--', lt)) {
+      const end = code.indexOf('-->', lt + 4);
+      if (end >= 0) {
+        out += escapeHtml(code.slice(last, lt)) + tokenSpan('comment', code.slice(lt, end + 3));
+        last = end + 3;
+        i = last;
+        continue;
+      }
+      noMoreComments = true;
+      i = lt + 4;
+      continue;
     }
-    last = re.lastIndex;
+    const head = MARKUP_TAG_HEAD_RE.exec(code.slice(lt));
+    if (!head) {
+      i = lt + 1;
+      continue;
+    }
+    const attrStart = lt + head[0].length;
+    const gt = code.indexOf('>', attrStart);
+    if (gt < 0) break;
+    const nextLt = code.indexOf('<', attrStart);
+    if (nextLt >= 0 && nextLt < gt) {
+      i = nextLt;
+      continue;
+    }
+    const selfClose = gt > attrStart && code[gt - 1] === '/';
+    const attrEnd = selfClose ? gt - 1 : gt;
+    out += escapeHtml(code.slice(last, lt));
+    out += '<span class="mdstudio-tok-tag">' + escapeHtml(head[0]) + '</span>';
+    out += highlightAttrs(code.slice(attrStart, attrEnd));
+    out += '<span class="mdstudio-tok-tag">' + escapeHtml(selfClose ? '/>' : '>') + '</span>';
+    last = gt + 1;
+    i = last;
   }
   out += escapeHtml(code.slice(last));
   return out;
@@ -1156,8 +1184,20 @@ function isHeading(line: string): boolean {
   return /^ {0,3}#{1,6}(?:\s|$)/.test(line);
 }
 
+const TABLE_SEP_CELL_RE = /^[ \t]*:?-{1,}:?[ \t]*$/;
+
 function isTableSeparatorLine(line: string): boolean {
-  return /^\s*\|?\s*:?-{1,}:?\s*(\|\s*:?-{1,}:?\s*)+\|?\s*$/.test(line) || /^\s*\|\s*:?-{1,}:?\s*\|?\s*$/.test(line);
+  const trimmed = line.trim();
+  if (!trimmed.includes('|')) return false;
+  let inner = trimmed;
+  if (inner.startsWith('|')) inner = inner.slice(1);
+  if (inner.endsWith('|')) inner = inner.slice(0, -1);
+  const cells = inner.split('|');
+  if (cells.length === 0 || (cells.length === 1 && !trimmed.startsWith('|'))) return false;
+  for (const cell of cells) {
+    if (!TABLE_SEP_CELL_RE.test(cell)) return false;
+  }
+  return true;
 }
 
 function isTableStart(lines: string[], index: number): boolean {

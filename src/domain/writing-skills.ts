@@ -195,7 +195,7 @@ function parseFrontmatterFields(block: string): Record<string, string> | null {
     const val = m[2].trim();
     if (isYamlBlockScalar(val)) {
       blockKey = key;
-      blockMode = val[0] as '>' | '|';
+      blockMode = val.startsWith('>') ? '>' : '|';
       blockLines = [];
     } else if (val) {
       fields[key] = unquoteYaml(val);
