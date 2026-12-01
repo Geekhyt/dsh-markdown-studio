@@ -412,7 +412,7 @@ function loadDarkmodeRuntime(): Promise<DarkmodeApi | null> {
     script.onload = function () {
       sharedDarkmodeLoadPromise = null;
       if (!isPluginLifecycleMounted()) {
-        delete (window as unknown as Record<string, unknown>).__MDSTUDIO_DARKMODE__;
+        delete window.__MDSTUDIO_DARKMODE__;
         script.remove();
         resolve(null);
         return;

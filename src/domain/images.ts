@@ -78,42 +78,61 @@ function advanceMarkdownFence(active: string, line: string): string {
   return close.test(line) ? '' : active;
 }
 
-function maskInlineCodeLine(line: string): string {
-  if (!line.includes('`')) return line;
+const ASCII_PUNCT_RE = /[!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~]/;
+
+function findBlankLineLimit(text: string, from: number): number {
+  const m = /\r?\n[ \t]*\r?\n/.exec(text.slice(from));
+  return m ? from + m.index : text.length;
+}
+
+function findMatchingBacktickClose(text: string, scanStart: number, limit: number, ticks: number): number {
+  let scan = scanStart;
+  while (scan < limit) {
+    const next = text.indexOf('`', scan);
+    if (next < 0 || next >= limit) return -1;
+    let run = 1;
+    while (next + run < limit && text[next + run] === '`') run++;
+    if (run === ticks) return next;
+    scan = next + run;
+  }
+  return -1;
+}
+
+function maskSpanPreservingNewlines(text: string, from: number, to: number): string {
+  return text.slice(from, to).replace(/[^\r\n]/g, ' ');
+}
+
+function maskInlineCodeSpans(text: string): string {
+  if (!text.includes('`')) return text;
   let out = '';
   let i = 0;
-  while (i < line.length) {
-    if (line[i] !== '`') {
-      out += line[i++];
+  while (i < text.length) {
+    const ch = text[i];
+    if (ch === '\\' && i + 1 < text.length && ASCII_PUNCT_RE.test(text[i + 1])) {
+      out += text.slice(i, i + 2);
+      i += 2;
+      continue;
+    }
+    if (ch !== '`') {
+      out += ch;
+      i++;
       continue;
     }
     let ticks = 1;
-    while (line[i + ticks] === '`') ticks++;
-    let close = -1;
-    let scan = i + ticks;
-    while (scan < line.length) {
-      const next = line.indexOf('`', scan);
-      if (next < 0) break;
-      let run = 1;
-      while (line[next + run] === '`') run++;
-      if (run === ticks) {
-        close = next;
-        break;
-      }
-      scan = next + run;
-    }
+    while (text[i + ticks] === '`') ticks++;
+    const limit = findBlankLineLimit(text, i + ticks);
+    const close = findMatchingBacktickClose(text, i + ticks, limit, ticks);
     if (close >= 0) {
-      out += ' '.repeat(close + ticks - i);
+      out += maskSpanPreservingNewlines(text, i, close + ticks);
       i = close + ticks;
     } else {
-      out += line.slice(i, i + ticks);
+      out += text.slice(i, i + ticks);
       i += ticks;
     }
   }
   return out;
 }
 
-/** Replace fenced code blocks and inline code spans with equal-length spaces (keeping line breaks & offsets exact). */
 function maskCodePreservingOffsets(source: string): string {
   if (!source.includes('`') && !source.includes('~')) return source;
   const lines = source.split('\n');
@@ -126,11 +145,9 @@ function maskCodePreservingOffsets(source: string): string {
     fence = advanceMarkdownFence(fence, clean);
     if (prevFence || fence) {
       lines[idx] = ' '.repeat(clean.length) + (hasCr ? '\r' : '');
-    } else {
-      lines[idx] = maskInlineCodeLine(clean) + (hasCr ? '\r' : '');
     }
   }
-  return lines.join('\n');
+  return maskInlineCodeSpans(lines.join('\n'));
 }
 
 function scanInlineImages(source: string, preMasked?: string): InlineImageSpan[] {
@@ -173,7 +190,20 @@ function scanInlineImages(source: string, preMasked?: string): InlineImageSpan[]
 
 function skipSpaces(source: string, index: number): number {
   let i = index;
-  while (i < source.length && (source[i] === ' ' || source[i] === '\t')) i++;
+  let sawNewline = false;
+  while (i < source.length) {
+    const ch = source[i];
+    if (ch === ' ' || ch === '\t' || ch === '\r') {
+      i++;
+      continue;
+    }
+    if (ch === '\n' && !sawNewline) {
+      sawNewline = true;
+      i++;
+      continue;
+    }
+    break;
+  }
   return i;
 }
 

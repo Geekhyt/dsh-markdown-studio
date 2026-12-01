@@ -386,6 +386,26 @@ assert.ok((nearDockBelow.top ?? 0) >= 58, 'below-caret SlashMenu shifts beneath 
       replacedFenced.includes('assets/222222222222222222222222.png'),
     'replaceLocalImages leaves fenced code examples intact while rewriting live images',
   );
+  assert.deepEqual(
+    assetFilesInMarkdown('See `multi\nline` ![hero](assets/aaaaaaaaaaaaaaaaaaaaaaaa.png) and `end`'),
+    ['aaaaaaaaaaaaaaaaaaaaaaaa.png'],
+    'assetFilesInMarkdown detects live images following multiline inline code spans',
+  );
+  assert.deepEqual(
+    assetFilesInMarkdown('Use \\`backtick ![hero](assets/dddddddddddddddddddddddd.png) and `code`'),
+    ['dddddddddddddddddddddddd.png'],
+    'assetFilesInMarkdown ignores escaped backticks before live images',
+  );
+  assert.deepEqual(
+    assetFilesInMarkdown('![hero](\nassets/bbbbbbbbbbbbbbbbbbbbbbbb.png\n)'),
+    ['bbbbbbbbbbbbbbbbbbbbbbbb.png'],
+    'assetFilesInMarkdown detects images with newlines around destination',
+  );
+  assert.deepEqual(
+    assetFilesInMarkdown('![hero](assets/cccccccccccccccccccccccc.png\n"caption")'),
+    ['cccccccccccccccccccccccc.png'],
+    'assetFilesInMarkdown detects images with newline before optional title',
+  );
 
   // YAML block scalar frontmatter title & callout [!NOTE] plain-text strip
   assert.equal(

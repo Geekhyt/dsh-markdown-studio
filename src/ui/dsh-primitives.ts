@@ -57,9 +57,14 @@ const PRIMITIVE_ICON_KEYS: Partial<Record<IconName, readonly (keyof DshPrimitive
   dragHandle: ['IconDragHandleOutlineRegular'],
 };
 
+const REACT_ELEMENT_SYMBOL = Symbol.for('react.element');
+const REACT_TRANSITIONAL_ELEMENT_SYMBOL = Symbol.for('react.transitional.element');
+
 function isReactComponent<T>(value: unknown): value is T {
   if (typeof value === 'function') return true;
-  return typeof value === 'object' && value !== null && '$$typeof' in value;
+  if (typeof value !== 'object' || value === null || !('$$typeof' in value)) return false;
+  const tag = (value as { $$typeof: unknown }).$$typeof;
+  return tag !== REACT_ELEMENT_SYMBOL && tag !== REACT_TRANSITIONAL_ELEMENT_SYMBOL;
 }
 
 function resolveNativeIcon(mod: DshPrimitivesModule | null, name: IconName): ComponentType<DshIconProps> | null {
@@ -158,7 +163,9 @@ export function trapModalTab(event: ReactNamespace.KeyboardEvent<HTMLElement>): 
 function isPluginModalSurface(el: HTMLElement): boolean {
   return Boolean(
     el.closest('.mdstudio-modal') ||
-      el.querySelector('.mdstudio-modal-content, .mdstudio-skill-layout, .mdstudio-library-grid'),
+      el.querySelector(
+        '.mdstudio-modal-content, .mdstudio-skill-modal, .mdstudio-skill-head, .mdstudio-library-modal, .mdstudio-library-head, .mdstudio-workspace-modal, .mdstudio-workspace-root',
+      ),
   );
 }
 

@@ -349,6 +349,36 @@ assert.equal(
     false,
     'stripExternalCssUrls blocks comment-smuggled var() external URLs',
   );
+  // CSS Syntax L3 §4.3.6 <bad-url-token> quote desynchronization bypass regressions
+  const badUrlDesync = '.a { --x: url(data:a"); } .b { background-image: url("https://evil.example/ssrf.png"); }';
+  assert.equal(
+    hasExternalCssUrl(badUrlDesync),
+    true,
+    'hasExternalCssUrl detects external url() after unquoted bad-url quote',
+  );
+  assert.equal(
+    stripExternalCssUrls(badUrlDesync).includes('evil.example'),
+    false,
+    'stripExternalCssUrls strips external url() after unquoted url(data:a")',
+  );
+  const badUrlImport = '@layer a { --x: url(data:a"); } @import "https://evil.example/a.css";';
+  assert.equal(hasExternalCssUrl(badUrlImport), true, 'hasExternalCssUrl detects @import after unquoted bad-url quote');
+  assert.equal(
+    stripExternalCssUrls(badUrlImport).includes('evil.example'),
+    false,
+    'stripExternalCssUrls strips @import after unquoted url(data:a")',
+  );
+  const badUrlImageSet = 'p { background-image: image-set(url(data:a") 1x, url("https://evil.example/set.png") 2x); }';
+  assert.equal(
+    hasExternalCssUrl(badUrlImageSet),
+    true,
+    'hasExternalCssUrl detects external url() inside image-set after bad-url',
+  );
+  assert.equal(
+    stripExternalCssUrls(badUrlImageSet).includes('evil.example'),
+    false,
+    'stripExternalCssUrls strips image-set external url() after unquoted bad-url',
+  );
   const formattedComment = formatCssSource('/* } ; { */ p { color: #111; }');
   assert.equal(formattedComment.includes('} ; {'), false, 'formatCssSource strips comment delimiters safely');
   assert.ok(

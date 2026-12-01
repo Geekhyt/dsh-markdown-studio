@@ -24,6 +24,7 @@ export interface FileSessionState {
   generation: number;
   reloadSeq: number;
   restoring: boolean;
+  restoringHandle: Exclude<FileHandleId, 'none'> | null;
   permission: FilePermissionState;
   conflict: boolean;
   dirtyDisk: boolean;
@@ -41,10 +42,13 @@ export interface FileSessionState {
   } | null;
 }
 
-export type FileSessionEvent =
+type FileSessionLifecycleEvent =
   | { type: 'RESTORE_DONE' }
   | { type: 'LINK_FILE'; handle: 'fileA' | 'fileB' }
   | { type: 'SWITCH_DOC'; docId: 'doc1' | 'doc2' }
+  | { type: 'DETACH' };
+
+type FileSessionRuntimeEvent =
   | { type: 'EDIT_DOC' }
   | { type: 'EXTERNAL_STORAGE_SYNC'; markdownChanged: boolean }
   | { type: 'EXTERNAL_MODIFY'; handle: 'fileA' | 'fileB' }
@@ -54,8 +58,9 @@ export type FileSessionEvent =
   | { type: 'MANUAL_SAVE'; overwrite: boolean }
   | { type: 'WRITE_COMPLETE' }
   | { type: 'RELOAD_START' }
-  | { type: 'RELOAD_COMPLETE' }
-  | { type: 'DETACH' };
+  | { type: 'RELOAD_COMPLETE' };
+
+export type FileSessionEvent = FileSessionLifecycleEvent | FileSessionRuntimeEvent;
 
 export function normalizePermissionState(result: string): FilePermissionState {
   if (result === 'granted') return 'granted';
@@ -93,14 +98,19 @@ export function canStartAutosave(params: {
   return params.hasLinkedFile && !params.hasConflict && params.sameArticle;
 }
 
+export function shouldClearSavePendingOnCommit(writtenContent: string, currentContent: string): boolean {
+  return writtenContent === currentContent;
+}
+
 export function initialFileSessionState(): FileSessionState {
   return {
     activeDocId: 'doc1',
-    linkedDocId: 'doc1',
-    linkedHandle: 'fileA',
+    linkedDocId: null,
+    linkedHandle: 'none',
     generation: 1,
     reloadSeq: 0,
     restoring: true,
+    restoringHandle: 'fileA',
     permission: 'granted',
     conflict: false,
     dirtyDisk: false,
@@ -145,11 +155,12 @@ function completeWrite(state: FileSessionState): FileSessionState {
   }
   const diskContent = { ...state.diskContent, [op.handle]: op.content };
   const stampByHandle = { ...state.stampByHandle, [op.handle]: op.content };
-  const stillSameText = state.docContent[op.docId] === op.content;
+  const stillSameText = shouldClearSavePendingOnCommit(String(op.content), String(state.docContent[op.docId]));
   return {
     ...cleared,
     conflict: false,
     dirtyDisk: stillSameText ? false : state.dirtyDisk,
+    autosaveArmedFor: stillSameText ? null : state.autosaveArmedFor,
     diskContent,
     stampByHandle,
     lastCommittedWrite: {
@@ -187,64 +198,85 @@ function completeReload(state: FileSessionState): FileSessionState {
   };
 }
 
-function stepLifecycleEvent(state: FileSessionState, event: FileSessionEvent): FileSessionState | null {
-  if (event.type === 'RESTORE_DONE') {
-    if (!state.restoring) return state;
-    if (state.linkedHandle === 'none') return { ...state, restoring: false };
-    const conflict = state.permission === 'granted' && isDiskConflicted(state, state.linkedHandle);
-    return { ...state, restoring: false, conflict: state.conflict || conflict };
-  }
-  if (event.type === 'LINK_FILE') {
-    const fresh = state.diskContent[event.handle];
-    return {
-      ...state,
-      restoring: false,
-      linkedDocId: state.activeDocId,
-      linkedHandle: event.handle,
-      generation: state.generation + 1,
-      reloadSeq: state.reloadSeq + 1,
-      conflict: false,
-      dirtyDisk: false,
-      autosaveArmedFor: null,
-      stampByHandle: { ...state.stampByHandle, [event.handle]: fresh },
-    };
-  }
-  if (event.type === 'SWITCH_DOC') {
-    if (event.docId === state.activeDocId) return state;
-    return {
-      ...state,
-      restoring: false,
-      activeDocId: event.docId,
-      linkedDocId: null,
-      linkedHandle: 'none',
-      generation: state.generation + 1,
-      reloadSeq: state.reloadSeq + 1,
-      conflict: false,
-      dirtyDisk: false,
-      autosaveArmedFor: null,
-    };
-  }
-  if (event.type === 'DETACH') {
-    return {
-      ...state,
-      restoring: false,
-      linkedDocId: null,
-      linkedHandle: 'none',
-      generation: state.generation + 1,
-      reloadSeq: state.reloadSeq + 1,
-      conflict: false,
-      dirtyDisk: false,
-      autosaveArmedFor: null,
-      permission: 'granted',
-    };
-  }
-  return null;
+function isLifecycleEvent(event: FileSessionEvent): event is FileSessionLifecycleEvent {
+  return (
+    event.type === 'RESTORE_DONE' ||
+    event.type === 'LINK_FILE' ||
+    event.type === 'SWITCH_DOC' ||
+    event.type === 'DETACH'
+  );
 }
 
-export function stepFileSession(state: FileSessionState, event: FileSessionEvent): FileSessionState {
-  const base = { ...state, lastCommittedWrite: null };
-  const life = stepLifecycleEvent(base, event);
-  if (life) return life;
+function stepLifecycleEvent(state: FileSessionState, event: FileSessionLifecycleEvent): FileSessionState {
+  switch (event.type) {
+    case 'RESTORE_DONE': {
+      if (!state.restoring) return state;
+      if (!state.restoringHandle) return { ...state, restoring: false, restoringHandle: null };
+      const handle = state.restoringHandle;
+      const conflict = state.permission === 'granted' && isDiskConflicted(state, handle);
+      return {
+        ...state,
+        restoring: false,
+        restoringHandle: null,
+        linkedDocId: state.activeDocId,
+        linkedHandle: handle,
+        conflict: state.conflict || conflict,
+      };
+    }
+    case 'LINK_FILE': {
+      const fresh = state.diskContent[event.handle];
+      return {
+        ...state,
+        restoring: false,
+        restoringHandle: null,
+        linkedDocId: state.activeDocId,
+        linkedHandle: event.handle,
+        generation: state.generation + 1,
+        reloadSeq: state.reloadSeq + 1,
+        conflict: false,
+        dirtyDisk: false,
+        autosaveArmedFor: null,
+        stampByHandle: { ...state.stampByHandle, [event.handle]: fresh },
+      };
+    }
+    case 'SWITCH_DOC': {
+      if (event.docId === state.activeDocId) return state;
+      return {
+        ...state,
+        restoring: false,
+        restoringHandle: null,
+        activeDocId: event.docId,
+        linkedDocId: null,
+        linkedHandle: 'none',
+        generation: state.generation + 1,
+        reloadSeq: state.reloadSeq + 1,
+        conflict: false,
+        dirtyDisk: false,
+        autosaveArmedFor: null,
+      };
+    }
+    case 'DETACH':
+      return {
+        ...state,
+        restoring: false,
+        restoringHandle: null,
+        linkedDocId: null,
+        linkedHandle: 'none',
+        generation: state.generation + 1,
+        reloadSeq: state.reloadSeq + 1,
+        conflict: false,
+        dirtyDisk: false,
+        autosaveArmedFor: null,
+        permission: 'granted',
+      };
+    default: {
+      const _exhaustive: never = event;
+      return _exhaustive;
+    }
+  }
+}
+
+function stepRuntimeEvent(base: FileSessionState, event: FileSessionRuntimeEvent): FileSessionState {
   switch (event.type) {
     case 'EDIT_DOC': {
       const nextVer = ((base.docContent[base.activeDocId] + 1) % 3) + 1;
@@ -260,13 +292,10 @@ export function stepFileSession(state: FileSessionState, event: FileSessionEvent
       if (!event.markdownChanged) return base;
       const nextVer = ((base.docContent[base.activeDocId] + 1) % 3) + 1;
       const updatedDocs = { ...base.docContent, [base.activeDocId]: nextVer };
-      if (base.linkedHandle === 'none') {
-        return { ...base, docContent: updatedDocs };
-      }
-      // Cross-tab markdown merge must detach the linked local file so Tab B's content never autosaves over Tab A's disk file.
       return {
         ...base,
         restoring: false,
+        restoringHandle: null,
         docContent: updatedDocs,
         linkedDocId: null,
         linkedHandle: 'none',
@@ -319,9 +348,16 @@ export function stepFileSession(state: FileSessionState, event: FileSessionEvent
     }
     case 'RELOAD_COMPLETE':
       return completeReload(base);
-    default:
-      return base;
+    default: {
+      const _exhaustive: never = event;
+      return _exhaustive;
+    }
   }
+}
+
+export function stepFileSession(state: FileSessionState, event: FileSessionEvent): FileSessionState {
+  const base = { ...state, lastCommittedWrite: null };
+  return isLifecycleEvent(event) ? stepLifecycleEvent(base, event) : stepRuntimeEvent(base, event);
 }
 
 const FILE_SESSION_INVARIANTS: ReadonlyArray<readonly [string, (state: FileSessionState) => boolean]> = [

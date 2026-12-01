@@ -191,11 +191,19 @@ await check('stores and loads DocumentRef and WorkspaceHandle across IndexedDB s
   assert.equal(await loadDocumentRef(), null);
   assert.equal(await loadWorkspaceHandle(), null);
 
-  const fileHandle = { kind: 'file', name: 'draft.md' } as unknown as FileSystemFileHandle;
+  const fileHandle = {
+    kind: 'file',
+    name: 'draft.md',
+    getFile: async () => new Blob(['']) as unknown as File,
+  } as unknown as FileSystemFileHandle;
   await storeDocumentRef({ kind: 'file', handle: fileHandle });
   assert.deepEqual(await loadDocumentRef(), { kind: 'file', handle: fileHandle });
 
-  const folderHandle = { kind: 'directory', name: 'notes' } as unknown as FileSystemDirectoryHandle;
+  const folderHandle = {
+    kind: 'directory',
+    name: 'notes',
+    getFileHandle: async () => fileHandle,
+  } as unknown as FileSystemDirectoryHandle;
   const folderRef = { kind: 'folder' as const, directory: folderHandle, file: fileHandle };
   await storeDocumentRef(folderRef);
   assert.deepEqual(await loadDocumentRef(), folderRef);
@@ -205,6 +213,23 @@ await check('stores and loads DocumentRef and WorkspaceHandle across IndexedDB s
 
   await storeDocumentRef({ kind: 'library', articleId: 'detached' });
   assert.deepEqual(await loadDocumentRef(), { kind: 'library', articleId: 'detached' });
+
+  // Boundary guard rejects malformed persisted DocumentRef records (missing articleId or non-functional handle)
+  await storeDocumentRef({ kind: 'library' } as unknown as Parameters<typeof storeDocumentRef>[0]);
+  assert.equal(await loadDocumentRef(), null, 'loadDocumentRef rejects library ref missing articleId');
+  await storeDocumentRef({
+    kind: 'file',
+    handle: { kind: 'file', name: 'ghost.md' } as unknown as FileSystemFileHandle,
+    articleId: 'doc-1',
+  });
+  assert.equal(await loadDocumentRef(), null, 'loadDocumentRef rejects file handle lacking getFile()');
+  await storeDocumentRef({
+    kind: 'file',
+    handle: fileHandle,
+    articleId: 'doc-1',
+    version: { fingerprint: 123 } as unknown as { fingerprint: string; lastModified: number; size: number },
+  });
+  assert.equal(await loadDocumentRef(), null, 'loadDocumentRef rejects malformed version metadata');
 });
 
 console.log(`${checks} storage checks passed.`);

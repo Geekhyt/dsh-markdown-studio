@@ -528,6 +528,14 @@ console.log('v2 editorial blocks (meta, tldr, pull, caption, sign) pass WeChat p
     ],
     ['YAML key anchor/alias img bypass', 'flowchart TD\nA@{ a: &k img, *k: "https://evil.example/alias.png" }'],
     [
+      'YAML hex-escaped alias value bypass',
+      'flowchart TD\nA@{ a: [&x 1, &k img], *k : "\\x68ttps:\\x2f\\x2fevil.example/hex-alias.png" }',
+    ],
+    [
+      'YAML unresolved alias key fail-closed',
+      'flowchart TD\nA@{ *missing : "\\x68ttps:\\x2f\\x2fevil.example/unresolved.png" }',
+    ],
+    [
       'YAML explicit ? img bypass',
       'flowchart TD\nA@{\n  ? "img"\n  : "https://evil.example/exp.png"\n  label: "ok"\n}',
     ],
@@ -544,6 +552,15 @@ console.log('v2 editorial blocks (meta, tldr, pull, caption, sign) pass WeChat p
     false,
     'stripMermaidImageDirectives strips value-aliased img: *u key',
   );
+  assert.equal(
+    /\*k\s*:/i.test(
+      stripMermaidImageDirectives(
+        'flowchart TD\nA@{ a: [&x 1, &k img], b: &u "https://evil.example/multi-anchor.png", *k : *u }',
+      ),
+    ),
+    false,
+    'stripMermaidImageDirectives strips multi-anchor flow-sequence *k : *u img alias',
+  );
   for (const [label, src] of [
     [
       'sequenceDiagram details',
@@ -555,10 +572,31 @@ console.log('v2 editorial blocks (meta, tldr, pull, caption, sign) pass WeChat p
     ],
     ['sequenceDiagram array json', 'sequenceDiagram\nA->>B: hi\nproperties ["https://evil.example/arr.png"]'],
     ['classDef CSS url()', 'flowchart TD\nclassDef bad fill:url(https://evil.example/bg.png)\nA:::bad'],
+    [
+      'stateDiagram-v2 semicolon-separated classDef',
+      'stateDiagram-v2\n  s1 --> s2; classDef x fill:url(https://evil.example/state.svg#p)\n  class s1 x',
+    ],
+    [
+      'stateDiagram-v2 semicolon-separated classDef chained with CSS bad-url',
+      'stateDiagram-v2\n  s1 --> s2; classDef x --a:url(data:a"),fill:url("https://evil.example/chained.svg#p")\n  class s1 x',
+    ],
     ['architecture-beta raw <img>', 'architecture-beta\nservice api[<img src="https://evil.example/a.png">API]'],
   ] as const) {
     assert.equal(sanitizeMermaidSource(src).includes('evil.example'), false, `sanitizeMermaidSource scrubs ${label}`);
   }
+  assert.equal(
+    sanitizeMermaidSource('stateDiagram-v2\n  s1 --> s2; classDef ok fill:#f9f,stroke:#333'),
+    'stateDiagram-v2\n  s1 --> s2; classDef ok fill:#f9f,stroke:#333',
+    'sanitizeMermaidSource preserves safe semicolon-separated classDef',
+  );
+  const badUrlSvg = sanitizeMermaidSvg(
+    '<svg xmlns="http://www.w3.org/2000/svg"><style>.a{--x:url(data:a");}.b{background-image:url("https://evil.example/svg-bad-url.png");}</style><rect class="b"/></svg>',
+  );
+  assert.equal(
+    badUrlSvg.includes('evil.example'),
+    false,
+    'sanitizeMermaidSvg strips external URL following CSS bad-url quote token',
+  );
   const foSvg = sanitizeMermaidSvg(
     '<svg xmlns="http://www.w3.org/2000/svg"><foreignObject x="10" y="20" width="80" height="30"><div xmlns="http://www.w3.org/1999/xhtml">Venn Label</div></foreignObject><foreignObject><div/></foreignObject></svg>',
   );

@@ -130,4 +130,23 @@ assert.deepEqual(
   dom.window.close();
 }
 
-console.log('19 WeChat HTML checks passed.');
+{
+  const copiedSplit = renderArticle('Before math $$E = mc^2$$ after math', DEFAULT_SETTINGS, {
+    forCopy: true,
+    forPreview: false,
+    footnotesTitle: 'Footnotes',
+  });
+  const doc = new JSDOM(copiedSplit.html).window.document;
+  const paragraphs = Array.from(doc.querySelectorAll('p'));
+  assert.equal(paragraphs.length, 2, 'inline display math splits into leading and trailing paragraphs');
+  assert.ok(
+    Boolean(paragraphs[0]?.getAttribute('style')?.trim()),
+    'leading split paragraph before display math preserves inlined theme style',
+  );
+  assert.ok(
+    Boolean(paragraphs[1]?.getAttribute('style')?.trim()),
+    'trailing split paragraph after display math preserves inlined theme style',
+  );
+}
+
+console.log('20 WeChat HTML checks passed.');

@@ -43,7 +43,7 @@ function loadMathScript(): Promise<void> {
     script.onload = function () {
       sharedMathLoadPromise = null;
       if (!isPluginLifecycleMounted() && typeof window !== 'undefined') {
-        delete (window as unknown as Record<string, unknown>).__MDSTUDIO_MATH__;
+        delete window.__MDSTUDIO_MATH__;
         script.remove();
         resolve();
         return;
@@ -123,7 +123,7 @@ export function useMathAssets(options: MathAssetsOptions): MathAssetsApi {
       return;
     }
     await loadMathScript();
-    applyLoadOutcome((window as { __MDSTUDIO_MATH__?: { cssText: string } }).__MDSTUDIO_MATH__);
+    applyLoadOutcome(window.__MDSTUDIO_MATH__);
   }
 
   const taskKey = buildMathTaskKey(needsMath, loadFailed, options.markdown);

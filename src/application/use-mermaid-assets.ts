@@ -38,7 +38,7 @@ function loadMermaidModule(): Promise<MermaidModule | null> {
     script.onload = function () {
       sharedMermaidLoadPromise = null;
       if (!isPluginLifecycleMounted() && typeof window !== 'undefined') {
-        delete (window as unknown as Record<string, unknown>).__MDSTUDIO_MERMAID__;
+        delete window.__MDSTUDIO_MERMAID__;
         script.remove();
         resolve(null);
         return;

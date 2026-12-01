@@ -61,7 +61,7 @@ import { assetFilesInMarkdown, collectLocalImages, portableizeAssetUrls, replace
 import { collectReferencedAssets } from './domain/library-archive';
 import type { MergeConflict, MergeDecision } from './domain/library-backup';
 import { sanitizeSettings } from './domain/settings';
-import { canStartAutosave } from './domain/file-session.machine';
+import { canStartAutosave, shouldClearSavePendingOnCommit } from './domain/file-session.machine';
 import {
   canFocusMarkdownEditor,
   canOpenSlashMenu,
@@ -866,8 +866,10 @@ export function createClientPlugin(
       cancelAutosave: () => cancelAutosaveRef.current(),
       claimOpenTransition,
       onSaved: (writtenContent) => {
-        cancelAutosaveRef.current();
-        if (markdownRef.current === writtenContent) dirtyDiskRef.current = false;
+        if (shouldClearSavePendingOnCommit(writtenContent, String(markdownRef.current || ''))) {
+          cancelAutosaveRef.current();
+          dirtyDiskRef.current = false;
+        }
       },
       isPageAlive: () => pageAliveRef.current,
       download: downloadFile,
@@ -1062,6 +1064,7 @@ export function createClientPlugin(
         showMarkdownEditor: panes.showMarkdownEditor,
         searchOpen: searchPanel.open,
         hasAiSession: Boolean(writingSkills.session),
+        bubbleVisible: Boolean(selectionBubble.pos),
         fullscreenDrawer: isFullscreenDrawer(drawerOpen, containerWidth()),
       });
       if (outcome === 'close-search') {
@@ -1171,8 +1174,7 @@ export function createClientPlugin(
         }
         if (!activeWasDirty && nextActive.markdown !== prevActive.markdown) {
           openTransitionSeqRef.current++;
-          // Detach any linked local file before the autosave subscriber runs so Tab B's markdown never overwrites Tab A's disk file.
-          if (fileContext.linkedFile()) detachFileContext();
+          detachFileContext();
           dismissEditorTransients(true);
           docHistory.reset(nextActive.markdown);
         }
@@ -1189,7 +1191,6 @@ export function createClientPlugin(
       },
     );
 
-    // Host titlebar clearance binding + Window flush/Escape/Immersive bindings + Mount disposable
     useElementBinding(React, rootRef, (el) => {
       if (el.clientWidth > 0) setSurfaceWidth(el.clientWidth);
       return observeHostTitlebarInset(el, (w) => handleSurfaceResizeRef.current(w));

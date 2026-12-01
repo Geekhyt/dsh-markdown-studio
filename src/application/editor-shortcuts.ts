@@ -366,6 +366,7 @@ export function createEditorShortcuts(
     const native = event.nativeEvent as KeyboardEvent | undefined;
     if (native && (native.isComposing || native.keyCode === 229)) return;
     if (handleNonModKey(options, event)) return;
+    if (isEmbeddedInteractiveTarget(event.target)) return;
     if (!(event.metaKey || event.ctrlKey)) return;
     const key = String(event.key || '').toLowerCase();
     const code = event.code || (/^[0-9]$/.test(key) ? 'Digit' + key : '');

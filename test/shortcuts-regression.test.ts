@@ -516,4 +516,99 @@ press('e', 'insertMathBlock', { altKey: true, shiftKey: true, code: 'KeyE' });
   assert.equal(tabVal, '    Hello', 'second Tab on single-line selection keeps indenting instead of replacing text');
 }
 
+// F7 & F11 regressions: SelectionBubble Escape defers without arming ESCAPE_TAB_ARMED,
+// and Mod+* formatting shortcuts ignore embedded interactive controls inside .mdstudio-ai-inline-card.
+{
+  const { resolveEditorEscapeOutcome } = await import('../src/domain/studio-overlay.machine');
+  assert.equal(
+    resolveEditorEscapeOutcome({
+      menuOpen: false,
+      outlineOpen: false,
+      showMarkdownEditor: true,
+      searchOpen: false,
+      hasAiSession: false,
+      bubbleVisible: true,
+    }),
+    'defer',
+    'Escape while SelectionBubble is visible defers instead of arming ESCAPE_TAB_ARMED',
+  );
+  let val = 'Hello';
+  let sel = { start: 0, end: 5 };
+  let wrappedCount = 0;
+  const scope = {} as HTMLElement;
+  const onShortcut = createEditorShortcuts({
+    t: (k) => k,
+    notify: () => {},
+    editorValue: () => val,
+    selection: () => sel,
+    replaceRange: (value, start, end, text, nextStart, nextEnd) => {
+      val = value.slice(0, start) + text + value.slice(end);
+      sel = { start: nextStart ?? start + text.length, end: nextEnd ?? start + text.length };
+    },
+    undo: () => {},
+    redo: () => {},
+    copyArticle: () => {},
+    linkedFile: () => null,
+    saveLocalFile: async () => {},
+    persistNow: () => true,
+    wrapSelection: () => {
+      wrappedCount++;
+    },
+    setLinePrefix: () => {},
+    applyHeadingLevel: () => {},
+    insertMathBlock: () => {},
+    insertCodeBlock: () => {},
+    insertScrollBox: () => {},
+    insertScrollXBox: () => {},
+    insertTable: () => {},
+    insertHr: () => {},
+    openImagePicker: () => {},
+    toggleLinkFootnotes: () => {},
+    openSearch: () => {},
+    dismissEscape: () => 'defer',
+  });
+  onShortcut({
+    key: 'Escape',
+    currentTarget: scope,
+    target: scope,
+    preventDefault() {},
+  } as unknown as React.KeyboardEvent<HTMLElement>);
+  let tabPrevented = false;
+  onShortcut({
+    key: 'Tab',
+    shiftKey: false,
+    ctrlKey: false,
+    metaKey: false,
+    altKey: false,
+    currentTarget: scope,
+    target: scope,
+    preventDefault() {
+      tabPrevented = true;
+    },
+  } as unknown as React.KeyboardEvent<HTMLElement>);
+  assert.equal(tabPrevented, true, 'Tab after Escape-dismissing SelectionBubble still indents selection');
+  assert.equal(val, '  Hello', 'Tab indents selection instead of escaping editor focus');
+
+  const fakeAiButton = {
+    nodeType: 1,
+    tagName: 'BUTTON',
+    closest: (selector: string) => (selector.includes('.mdstudio-ai-inline-card') ? {} : null),
+  } as unknown as HTMLElement;
+  let modIPrevented = false;
+  onShortcut({
+    key: 'i',
+    metaKey: true,
+    ctrlKey: false,
+    shiftKey: false,
+    altKey: false,
+    currentTarget: scope,
+    target: fakeAiButton,
+    preventDefault() {
+      modIPrevented = true;
+    },
+  } as unknown as React.KeyboardEvent<HTMLElement>);
+  assert.equal(modIPrevented, false, 'Mod+I inside .mdstudio-ai-inline-card button does not hijack shortcut');
+  assert.equal(wrappedCount, 0, 'Mod+I inside .mdstudio-ai-inline-card button does not mutate editor text');
+}
+
 console.log('ok - Notion-aligned, conflict-free formatting, document, multi-line Tab, and macOS Option shortcuts pass');

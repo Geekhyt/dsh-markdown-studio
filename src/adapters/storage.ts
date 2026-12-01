@@ -285,19 +285,30 @@ function enqueueFileHandleOp<T>(task: () => Promise<T>): Promise<T> {
 function isFileHandleLike(value: unknown): boolean {
   if (!value || typeof value !== 'object') return false;
   const h = value as Partial<FileSystemFileHandle>;
-  return typeof h.getFile === 'function' || (h.kind === 'file' && typeof h.name === 'string');
+  return typeof h.getFile === 'function';
 }
 
 function isDirHandleLike(value: unknown): boolean {
   if (!value || typeof value !== 'object') return false;
   const d = value as Partial<FileSystemDirectoryHandle>;
-  return typeof d.getFileHandle === 'function' || (d.kind === 'directory' && typeof d.name === 'string');
+  return typeof d.getFileHandle === 'function';
+}
+
+function isOptionalFileVersionValid(value: unknown): boolean {
+  if (value === undefined) return true;
+  if (!value || typeof value !== 'object') return false;
+  const v = value as Record<string, unknown>;
+  return typeof v.fingerprint === 'string' && typeof v.lastModified === 'number' && typeof v.size === 'number';
 }
 
 function isValidDocumentRef(ref: unknown): ref is DocumentRef {
   if (!ref || typeof ref !== 'object') return false;
-  const candidate = ref as Partial<DocumentRef>;
-  if (candidate.kind === 'library') return true;
+  const candidate = ref as Partial<DocumentRef> & { version?: unknown };
+  if (candidate.kind === 'library') {
+    return typeof (candidate as { articleId?: unknown }).articleId === 'string';
+  }
+  if (!isOptionalFileVersionValid(candidate.version)) return false;
+  if (candidate.articleId !== undefined && typeof candidate.articleId !== 'string') return false;
   if (candidate.kind === 'file') return isFileHandleLike((candidate as { handle?: unknown }).handle);
   if (candidate.kind === 'folder') {
     const folder = candidate as { directory?: unknown; file?: unknown };
