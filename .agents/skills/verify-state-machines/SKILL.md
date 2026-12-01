@@ -56,10 +56,10 @@ Move `Sync Commit` forward **only** after confirming the model still describes e
 
 | Subsystem | Model / Check | Covered Production Files | Bounds / Scope | Sync Commit |
 | :--- | :--- | :--- | :--- | :--- |
-| Studio Surface & Overlays | `src/domain/studio-overlay.machine.ts`, `test/formal-models.test.ts` | `src/app.ts`, `src/application/use-studio-keyboard.ts`, `src/ui/dialog-host.ts` | Bounded BFS (`<= 50k` states), `Escape` liveness `<= 8` steps | `8cc18e6` |
-| Local File Session | `src/domain/file-session.machine.ts`, `test/formal-models.test.ts` | `src/application/use-file-context.ts`, `src/application/use-workspace.ts` | Bounded BFS across generations, autosave, reload, external storage sync | `8cc18e6` |
-| Multi-Tab Store & History | `test/formal-models.test.ts` | `src/application/document-store.ts`, `src/application/use-document-history.ts` | Deterministic 2-tab interleavings + `699ms`/`700ms` undo coalesce boundary | `8cc18e6` |
-| Asset GC & AI Patch Guards | `test/formal-models.test.ts` | `src/application/asset-gc.ts`, `host/application/image-store.ts`, `src/domain/writing-skills.ts` | Exhaustive `2^7 = 128` protection matrix + protected-token patch guards | `8cc18e6` |
+| Studio Surface & Overlays | `src/domain/studio-overlay.machine.ts`, `test/formal-models.test.ts` | `src/app.ts`, `src/application/use-studio-keyboard.ts`, `src/ui/dialog-host.ts` | Bounded BFS (`<= 50k` states), `Escape` liveness `<= 8` steps | `540f69e` |
+| Local File Session | `src/domain/file-session.machine.ts`, `test/formal-models.test.ts` | `src/application/use-file-context.ts`, `src/application/use-workspace.ts` | Bounded BFS across generations, autosave, reload, external storage sync | `540f69e` |
+| Multi-Tab Store & History | `test/formal-models.test.ts` | `src/application/document-store.ts`, `src/application/use-document-history.ts` | Deterministic 2-tab interleavings + `699ms`/`700ms` undo coalesce boundary | `540f69e` |
+| Asset GC & AI Patch Guards | `test/formal-models.test.ts` | `src/application/asset-gc.ts`, `host/application/image-store.ts`, `src/domain/writing-skills.ts` | Exhaustive `2^7 = 128` protection matrix + protected-token patch guards | `540f69e` |
 
 ## 4. Closed-World Blindspot Checklist (Before Calling a Model "Verified")
 
