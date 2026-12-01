@@ -2,6 +2,28 @@
 
 All notable changes to `dsh-markdown-studio` are documented in this file.
 
+## [0.1.23] - 2026-12-02
+
+### Security & Data Integrity
+- **Mermaid Pre-Render & CSS Syntax Level 3 SSRF Hardening (`src/mermaid-entry.ts`, `src/domain/custom-css.ts`)**:
+  - Updated `collectYamlAnchors` to scan globally inside flow sequences (`a: [&x 1, &k img]`) and made `stripImgFromDirectiveBody` fail closed on unresolved YAML alias keys, blocking alias (`*k : *u`) and hex-escape (`\x68ttps:...`) pre-render `new Image()` SSRF fetches.
+  - Added canonical CSS Syntax Level 3 §4.3.6 `<bad-url-token>` handling (`skipUnquotedUrlToken` / `findUnquotedUrlEnd`) across all 6 CSS lexers (`findNextFunctionCall`, `stripCssStringsForImportProbe`, `splitCssSegments`, `stripCssComments`, `splitCssTopLevel`, `extractFunctionCandidates`), closing unquoted `url(data:a")` quote-desync bypasses in custom CSS, `@import`, `image-set()`, and Mermaid SVG sanitization.
+  - Split semicolon-separated Mermaid directives (`stateDiagram-v2` `; classDef` / `style` / `linkStyle` / `details` / `properties`) prior to scrubbing so pre-render layout stylesheet injection cannot trigger outbound requests.
+  - Verified all three vectors trigger `0` outbound requests in headless Chromium (`test/browser-smoke.ts`) and locked them down with deterministic mutations (`scripts/mutation-smoke.ts`).
+- **AssetGC Image Discovery Parity (`src/domain/images.ts`)**:
+  - Aligned `assetFilesInMarkdown()` with `renderMarkdown()` for multiline inline code spans, backslash-escaped backticks, and multiline image URLs/titles so `AssetGC.prune()` and exports never drop live local images.
+- **File Session Concurrency & Formal Model Sync (`src/domain/file-session.machine.ts`, `src/app.ts`)**:
+  - Modeled the pre-IndexedDB `restoringHandle` window (`linkedHandle: 'none'` while `restoring: true`) and called `detachFileContext()` unconditionally on cross-tab active markdown sync so in-flight handle restoration cannot bind and overwrite local disk files with sibling-tab content.
+  - Extracted canonical `shouldClearSavePendingOnCommit()` so completing an in-flight manual save (`v1`) only cancels autosave and clears `dirtyDisk` when the current draft still equals the written content, preserving pending `v2` autosave timers.
+
+### Fixed & Hardened
+- **Shortcuts, Lifecycle & WeChat Copy**: Deferred `Escape` on visible `SelectionBubble` in `resolveEditorEscapeOutcome` so `Tab` indent is not hijacked; blocked `Mod+*` formatting shortcuts inside `.mdstudio-ai-inline-card` controls; cleared `window.__MDSTUDIO_DARKMODE__` in `unmountPluginStyles()`; preserved inline styles via `copyStyleAttr` when splitting paragraphs before hoisted display math in WeChat clipboard HTML (`src/adapters/wechat-clipboard-dom.ts`).
+- **Linear-Time Markdown ReDoS Fixes (`src/markdown-parser.ts`)**: Replaced quadratic `O(N²)` regexes in `isTableSeparatorLine` and `highlightMarkup` with guaranteed linear `O(N)` scanners (40k probes drop from `2565ms / 765ms` to `2.3ms / 3.3ms`).
+- **TypeScript & Hygiene**: Hardened `isValidDocumentRef` and `isReactComponent`, updated `isPluginModalSurface` selectors, added `never` exhaustiveness to all 8 state-machine `switch`es, tightened TS cast ratchets (`140/7/13` → `132/5/9`), migrated `biome.json` to `2.6.9`, updated bundled `@codemirror/search` (`6.7.2` → `6.7.3`) & dev dependencies (`cross-spawn` `7.1.2`, `@biomejs/biome` `2.6.9`, `axe-core` `4.14.1`, `fake-indexeddb` `6.2.8`), and enabled single-entry `CI Gate` branch protection.
+
+### Verification
+- All release gates passed locally and on CI: `format` / `lint` / `typecheck` (0 errors, 0 warnings/infos), `check:host-api`, `licenses:check` (81 bundled packages), `verify:models`, `test:fuzz`, `mutation` (`58/58` killed), `quality` (`94.39%` statements / `89.11%` branches / `96.01%` functions; `2,702` AST functions `<= CRAP 30`; 6/6 raw+gzip bundle budgets), `test:browser`, and `test:dsh`.
+
 ## [0.1.22] - 2026-11-26
 
 ### Changed & Permanent Regression Gates
