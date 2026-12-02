@@ -203,7 +203,7 @@ function unwrapParagraphSections(root: HTMLElement): void {
   Array.from(
     root.querySelectorAll<HTMLElement>('h1 section, h2 section, h3 section, h4 section, h5 section, h6 section'),
   ).forEach(function (section) {
-    if (section.isConnected) demoteSectionToInlineBlockSpan(section);
+    if (root.contains(section)) demoteSectionToInlineBlockSpan(section);
   });
   Array.from(root.querySelectorAll<HTMLElement>('p section')).forEach(function (section) {
     if (!section.closest('p')) return;
@@ -228,7 +228,7 @@ function unwrapParagraphSections(root: HTMLElement): void {
   const phrasingSel =
     'span section, strong section, em section, a section, del section, ins section, mark section, u section';
   Array.from(root.querySelectorAll<HTMLElement>(phrasingSel)).forEach(function (section) {
-    if (!section.isConnected) return;
+    if (!root.contains(section)) return;
     if (section.closest('h1, h2, h3, h4, h5, h6')) {
       demoteSectionToInlineBlockSpan(section);
       return;

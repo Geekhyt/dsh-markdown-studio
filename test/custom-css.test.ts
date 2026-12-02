@@ -426,6 +426,16 @@ assert.equal(
   assert.equal(varThemePreview.bg, '#12161f', 'extractCustomThemePreview resolves var(--bg) custom property');
   assert.equal(varThemePreview.fg, '#e2e8f0', 'extractCustomThemePreview resolves 8-digit hex #rrggbbaa');
   assert.equal(varThemePreview.accent, '#dc143c', 'extractCustomThemePreview resolves named CSS color');
+
+  const mixedCaseVarPreview = extractCustomThemePreview(
+    ':root { --myBg: #12161f; --myAccent: #ff00aa; background-color: var(--myBg); } a { color: var(--myAccent); }',
+  );
+  assert.equal(mixedCaseVarPreview.bg, '#12161f', 'extractCustomThemePreview preserves case on --myBg custom property');
+  assert.equal(
+    mixedCaseVarPreview.accent,
+    '#ff00aa',
+    'extractCustomThemePreview preserves case on --myAccent custom property',
+  );
 }
 
 console.log('59 custom-css and custom-themes checks passed.');

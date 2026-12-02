@@ -50,13 +50,14 @@ function verifyRequestEnvelope(req: IncomingMessage, res: ServerResponse, checkA
   return true;
 }
 
-async function handleStreamAction(
-  service: AiHostService,
-  body: Record<string, unknown>,
+function isResponseClosed(res: ServerResponse): boolean {
+  return Boolean(res.writableEnded || res.destroyed || res.closed || res.socket?.destroyed);
+}
+
+function createRequestAbort(
   res: ServerResponse,
   teardownSignal?: AbortSignal,
-): Promise<void> {
-  if (res.destroyed || res.closed || res.socket?.destroyed) return;
+): { signal: AbortSignal; dispose: () => void } {
   const controller = new AbortController();
   const onClose = (): void => {
     if (!res.writableEnded) controller.abort();
@@ -67,6 +68,47 @@ async function handleStreamAction(
   if (teardownSignal?.aborted) controller.abort();
   else teardownSignal?.addEventListener('abort', onTeardown, { once: true });
   res.on('close', onClose);
+  return {
+    signal: controller.signal,
+    dispose: () => {
+      res.removeListener('close', onClose);
+      teardownSignal?.removeEventListener('abort', onTeardown);
+    },
+  };
+}
+
+async function handleStatusAction(
+  service: AiHostService,
+  res: ServerResponse,
+  teardownSignal?: AbortSignal,
+): Promise<void> {
+  if (isResponseClosed(res)) return;
+  const reqAbort = createRequestAbort(res, teardownSignal);
+  try {
+    const status = await service.status(reqAbort.signal);
+    if (!isResponseClosed(res)) {
+      sendJson(res, 200, { ok: true, ...status });
+    }
+  } catch (error) {
+    if (isResponseClosed(res)) return;
+    if (reqAbort.signal.aborted) {
+      sendJson(res, 503, { ok: false, error: { code: 'ABORTED', message: '已停止生成', hint: '' } });
+      return;
+    }
+    throw error;
+  } finally {
+    reqAbort.dispose();
+  }
+}
+
+async function handleStreamAction(
+  service: AiHostService,
+  body: Record<string, unknown>,
+  res: ServerResponse,
+  teardownSignal?: AbortSignal,
+): Promise<void> {
+  if (isResponseClosed(res)) return;
+  const reqAbort = createRequestAbort(res, teardownSignal);
   res.statusCode = 200;
   res.setHeader('content-type', 'application/x-ndjson; charset=utf-8');
   res.setHeader('cache-control', 'no-store');
@@ -79,7 +121,7 @@ async function handleStreamAction(
       (delta) => {
         writeNdjson(res, { type: 'delta', text: delta });
       },
-      controller.signal,
+      reqAbort.signal,
     );
     writeNdjson(res, { type: 'done', provider: route.provider, model: route.model });
   } catch (error) {
@@ -89,9 +131,8 @@ async function handleStreamAction(
       writeNdjson(res, { type: 'error', code: 'INTERNAL', message: 'AI 服务内部错误' });
     }
   } finally {
-    res.removeListener('close', onClose);
-    teardownSignal?.removeEventListener('abort', onTeardown);
-    if (!res.writableEnded && !res.destroyed && !res.closed) res.end();
+    reqAbort.dispose();
+    if (!isResponseClosed(res)) res.end();
   }
 }
 
@@ -111,7 +152,7 @@ export function createAiRoute(options: {
       const body = await readJsonObjectBody(req, maxBodyBytes);
       const action = typeof body.action === 'string' ? body.action : '';
       if (action === 'ai.status') {
-        sendJson(res, 200, { ok: true, ...(await service.status()) });
+        await handleStatusAction(service, res, teardownSignal);
         return;
       }
       if (action === 'ai.stream') {

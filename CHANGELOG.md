@@ -2,6 +2,20 @@
 
 All notable changes to `dsh-markdown-studio` are documented in this file.
 
+## [0.1.24] - 2026-12-02
+
+### Fixed
+- **Detached-DOM WeChat Clipboard Sanitization (`src/adapters/wechat-clipboard-dom.ts`)**: Replaced `section.isConnected` with `root.contains(section)` in `unwrapParagraphSections()` so detached `renderArticle(..., { forCopy: true })` output reliably lifts `<section>` out of phrasing wrappers (such as `- **$$x^2$$**`) and demotes nested `<section>` inside headings. Added end-to-end regression tests (`test/wechat-html.test.ts`) and a deterministic mutant (`scripts/mutation-smoke.ts`).
+- **Explicit `1.75` Line Height on Airy Themes (`src/theme-system/rhythm.ts`, `src/themes.ts`, `src/app.ts`)**: Removed the `1.75` sentinel override from `resolveRhythmLineHeight()`, exposed `ThemeDefinition.defaultLineHeight`, and updated `pickTheme()` to adopt the newly selected theme's default line height only while following theme defaults so explicitly choosing `1.75` on `warm` or `ink` renders `1.75`.
+- **Case-Sensitive Custom CSS Variable Swatches (`src/domain/custom-css.ts`)**: Preserved original casing on `--*` custom property names in `parseCssDeclarations()` so `extractCustomThemePreview()` matches `css-inliner.ts` for mixed-case custom variables.
+- **Help Panel Parity & English Empty-Key Fallback (`src/ui/shortcut-model.ts`, `src/locales/ui-strings.ts`)**: Added the 5 missing slash commands (`/quote`, `/bullet`, `/numbered`, `/image`, `/link`) and 3 shortcuts (`Mod+Shift+S`, `Mod+Alt+E`, `Tab` AI rewrite accept) to the Help drawer, and switched `t()` fallback from `||` to `??`.
+- **File Reload Ordering & Immersive Cross-Tab Sync (`src/application/use-file-context.ts`, `src/domain/file-session.machine.ts`, `src/app.ts`)**: Made `reload()` await `restoringRef.current` inside `enqueueFileOp` (matching `writeFile` and `checkExternalOnFocus`) and aligned `EXTERNAL_VIEW_CHANGE` overlay dismissal in `src/app.ts` with `studio-overlay.machine.ts` when `immersive` is active.
+- **Host Asset Delete Ordering & AI Status Cancellation (`host/application/image-store.ts`, `host/http/ai-route.ts`, `host/application/ai-service.ts`)**: Unlinked asset files before updating `assets.json` so failed unlinks never orphan untracked files, wired request/teardown `AbortSignal` into `ai.status`, and reused `listActiveProviderIds()` across `status()` and `resolveRoute()` so `llm.listProviders()` runs once per request.
+
+### Hardened & Verification
+- **Zero-Truncation Formal BFS & Expanded Host API Drift Gate (`test/formal-models.test.ts`, `scripts/check-host-api.mjs`)**: Added explicit `truncated === false` assertions to `exploreStateSpace()`, normalized `FileSessionMachine` content versions so BFS exhausts all `57,984` states (`1,217,664` transitions) without silent truncation, synced `.agents/skills/verify-state-machines/SKILL.md`, and expanded `scripts/check-host-api.mjs` from 5 to 11 DSH extension seams.
+- **Verification**: All release gates passed locally: `format` / `lint` / `typecheck` (0 errors, 0 warnings), `check:host-api` (6 platform modules, 13 primitives, 11 seams), `licenses:check` (81 packages), `verify:models` (1,492 Overlay + 57,984 FileSession states, zero truncation), `mutation` (`59/59` killed), `quality` (`94.42%` statements / `89.14%` branches / `96.02%` functions; `2,708` AST functions `<= CRAP 30`; 6/6 raw+gzip budgets), `test:browser`, and `test:dsh`.
+
 ## [0.1.23] - 2026-12-02
 
 ### Security & Data Integrity

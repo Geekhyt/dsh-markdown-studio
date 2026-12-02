@@ -936,13 +936,20 @@ export function createClientPlugin(
     function pickTheme(id: string): void {
       clearCssWorkbenchDraft();
       const liveSettings = store.getActive().settings;
+      const prevDefaultLh = themes.getTheme(liveSettings.theme).defaultLineHeight;
+      const followThemeLh = Math.abs(liveSettings.lineHeight - prevDefaultLh) < 0.001;
       const custom = findCustomTheme(liveSettings.customThemes, id);
       if (custom) {
         const preview = extractCustomThemePreview(custom.css, liveSettings.accent);
         updateSettings({ theme: id, accent: preview.accent });
         return;
       }
-      updateSettings({ theme: id, accent: themes.getTheme(id).defaultAccent });
+      const nextTheme = themes.getTheme(id);
+      updateSettings({
+        theme: id,
+        accent: nextTheme.defaultAccent,
+        ...(followThemeLh ? { lineHeight: nextTheme.defaultLineHeight } : {}),
+      });
     }
 
     function resetStyles(): void {
@@ -1184,8 +1191,9 @@ export function createClientPlugin(
             clearCssWorkbenchDraft();
           }
           dismissTransientOverlays({
-            keepSearch: nextActive.view !== 'preview',
-            keepDrawer: shouldKeepDrawerOnNavigation(width),
+            keepSearch: nextActive.view !== 'preview' && immersive !== 'preview',
+            keepDrawer: immersive ? false : shouldKeepDrawerOnNavigation(width),
+            keepMenu: !immersive && menuOpen,
           });
         }
       },

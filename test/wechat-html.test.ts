@@ -149,4 +149,41 @@ assert.deepEqual(
   );
 }
 
+{
+  const prevMath = (window as unknown as { __MDSTUDIO_MATH__?: unknown }).__MDSTUDIO_MATH__;
+  (window as unknown as { __MDSTUDIO_MATH__?: unknown }).__MDSTUDIO_MATH__ = {
+    cssText: '',
+    render: (tex: string) => `<svg><g>${tex}</g></svg>`,
+  };
+  try {
+    const rendered = renderArticle('- **$$x^2$$**', DEFAULT_SETTINGS, {
+      forCopy: true,
+      forPreview: false,
+      locale: 'zh',
+      footnotesTitle: '脚注',
+    });
+    const parsed = new JSDOM(rendered.html).window.document;
+    assert.equal(
+      parsed.querySelectorAll('strong section, span section, em section, a section').length,
+      0,
+      'detached renderArticle(forCopy) lifts display-math <section> out of phrasing wrappers',
+    );
+  } finally {
+    if (prevMath === undefined) delete (window as unknown as { __MDSTUDIO_MATH__?: unknown }).__MDSTUDIO_MATH__;
+    else (window as unknown as { __MDSTUDIO_MATH__?: unknown }).__MDSTUDIO_MATH__ = prevMath;
+  }
+
+  const detachedHost = document.createElement('div');
+  detachedHost.innerHTML =
+    '<section id="mdstudio"><h2>Title <section class="mdstudio-math-block">x</section></h2><li><strong><section class="mdstudio-math-block">y</section></strong></li></section>';
+  const detachedRoot = detachedHost.firstElementChild as HTMLElement;
+  assert.equal(detachedRoot.isConnected, false, 'regression fixture runs on detached DOM matching renderArticle');
+  prepareClipboardDom(detachedRoot);
+  assert.equal(
+    detachedRoot.querySelectorAll('h2 section, strong section').length,
+    0,
+    'prepareClipboardDom demotes heading <section> and lifts phrasing <section> on detached DOM',
+  );
+}
+
 console.log('20 WeChat HTML checks passed.');

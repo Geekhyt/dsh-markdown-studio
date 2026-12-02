@@ -72,7 +72,7 @@ const themePayloads = THEMES.map((theme) => {
     codeTheme: 'theme',
     accent: theme.defaultAccent,
     fontSize: 16,
-    lineHeight: 1.75,
+    lineHeight: theme.defaultLineHeight,
     allowExternalCssResources: false,
     linkFootnotes: true,
     imagePlaceholders: true,

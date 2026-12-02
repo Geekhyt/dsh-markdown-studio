@@ -414,3 +414,11 @@ const fallbackPalette = derivePalette({ paper: '#ffffff', ink: '#111111' }, '#12
 assert.equal(fallbackPalette.radius, '8px');
 assert.equal(fallbackPalette.accent2, '#123456');
 assert.ok(fallbackPalette.text);
+
+const { resolveRhythmLineHeight } = await import('../src/theme-system/rhythm');
+assert.equal(resolveRhythmLineHeight('airy', 1.75), 1.75, 'explicit 1.75 lineHeight is honored on airy rhythm');
+assert.equal(
+  buildCss({ ...DEFAULT_SETTINGS, theme: 'warm', lineHeight: 1.75 }).includes('--mdstudio-line-height: 1.75;'),
+  true,
+  'warm theme honors explicit lineHeight 1.75 instead of overwriting to 1.85',
+);

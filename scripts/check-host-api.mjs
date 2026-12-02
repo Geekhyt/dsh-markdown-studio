@@ -54,7 +54,19 @@ const REQUIRED_PRIMITIVE_EXPORTS = [
   'IconCopyOutlineRegular',
 ];
 
-const REQUIRED_SEAMS = ['sidebar.panellist', 'webServer', '__ModuleLoader__.load', 'locale', 'llm'];
+const REQUIRED_SEAMS = [
+  'sidebar.panellist',
+  'webServer',
+  '__ModuleLoader__.load',
+  'require.async',
+  'slots.register',
+  'locale',
+  'llm',
+  'connection',
+  'requestRejection',
+  'agentDefaultModel',
+  'currentSelection',
+];
 
 if (!existsSync(ASAR_PATH)) {
   console.log(`[check-host-api] Skipped: DeepSeek Harness app.asar not present on this machine (${ASAR_PATH}).`);

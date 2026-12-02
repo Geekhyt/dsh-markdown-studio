@@ -413,17 +413,17 @@ export class ImageHostService {
       if (expectedStoredAt && current && current.storedAt !== expectedStoredAt) {
         return;
       }
-      if (current) {
-        const next: Manifest = { ...manifest };
-        delete next[filename];
-        await this.saveManifest(next);
-      }
       let unlinked = false;
       try {
         await unlink(path.join(this.assetsDir(), filename));
         unlinked = true;
       } catch (error) {
         if (!error || (error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      }
+      if (current) {
+        const next: Manifest = { ...manifest };
+        delete next[filename];
+        await this.saveManifest(next);
       }
       deleted = Boolean(current) || unlinked;
     });
