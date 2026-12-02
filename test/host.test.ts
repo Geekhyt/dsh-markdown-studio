@@ -748,6 +748,90 @@ try {
             new Promise<'timeout'>((resolve) => setTimeout(() => resolve('timeout'), 1500)),
           ]);
           assert.equal(midResult, null, 'same-tick aborted startLocalImageServer settles promptly to null');
+
+          // AiHostService.status() and resolveRoute() invoke llm.listProviders() at most once, and ai.status respects teardownSignal
+          let listProviderCalls = 0;
+          const countingAi = new AiHostService({
+            getLlm: () => ({
+              listProviders: () => {
+                listProviderCalls++;
+                return ['p1'];
+              },
+              listModels: () => [{ id: 'm1', provider: 'p1', name: 'M1' }],
+              async *stream() {
+                yield { type: 'text-delta', text: 'ok' };
+                yield { type: 'finish', reason: { kind: 'stop' } };
+              },
+            }),
+            getDefaultModel: () => undefined,
+          });
+          await countingAi.status();
+          assert.equal(listProviderCalls, 1, 'AiHostService.status calls llm.listProviders once');
+          listProviderCalls = 0;
+          await countingAi.stream({ prompt: 'hi' }, () => {});
+          assert.equal(listProviderCalls, 1, 'AiHostService.stream fallback route calls llm.listProviders once');
+
+          const statusAbort = new AbortController();
+          let observedStatusSignal: AbortSignal | undefined;
+          const hangingAiRoute = createAiRoute({
+            signal: statusAbort.signal,
+            service: {
+              status: (signal?: AbortSignal) => {
+                observedStatusSignal = signal;
+                return new Promise((_resolve, reject) => {
+                  signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+                });
+              },
+              stream: async () => ({ provider: '', model: '' }),
+            } as unknown as AiHostService,
+          });
+          const hangingAiSrv = await listen((req, res) => {
+            void hangingAiRoute(req, res);
+          });
+          try {
+            const statusReq = fetch(`http://127.0.0.1:${hangingAiSrv.port}${AI_ROUTE_PATH}`, {
+              method: 'POST',
+              headers: {
+                'content-type': 'application/json',
+                origin: `http://127.0.0.1:${hangingAiSrv.port}`,
+              },
+              body: JSON.stringify({ action: 'ai.status' }),
+            }).catch(() => null);
+            await new Promise((resolve) => setTimeout(resolve, 30));
+            statusAbort.abort();
+            const settled = await Promise.race([
+              statusReq.then(() => 'settled'),
+              new Promise<'timeout'>((resolve) => setTimeout(() => resolve('timeout'), 1000)),
+            ]);
+            assert.equal(settled, 'settled', 'ai.status aborts promptly when teardownSignal fires');
+            assert.equal(observedStatusSignal?.aborted, true, 'ai.status passes an AbortSignal tied to teardownSignal');
+          } finally {
+            hangingAiSrv.server.close();
+          }
+
+          // deleteAsset preserves assets.json entry if unlink fails with a non-ENOENT filesystem error
+          if (process.platform !== 'win32' && typeof process.getuid === 'function' && process.getuid() !== 0) {
+            const lockDir = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-unlink-fail-'));
+            const assetsDir = path.join(lockDir, 'assets');
+            try {
+              const lockSvc = new ImageHostService({ storageDir: lockDir });
+              const stored = await lockSvc.storeAsset({ dataUrl: IMAGE, filename: 'locked.png' });
+              await fs.chmod(assetsDir, 0o500);
+              await assert.rejects(
+                () => lockSvc.deleteAsset({ filename: stored.filename }),
+                'deleteAsset throws when unlink fails with EACCES',
+              );
+              await fs.chmod(assetsDir, 0o700);
+              const remaining = await lockSvc.listAssets();
+              assert.ok(
+                remaining.assets.some((item) => item.filename === stored.filename),
+                'failed unlink keeps manifest entry intact so asset is never orphaned invisible to listAssets',
+              );
+            } finally {
+              await fs.chmod(assetsDir, 0o700).catch(() => {});
+              await fs.rm(lockDir, { recursive: true, force: true });
+            }
+          }
         }
       } finally {
         mathServer.server.close();

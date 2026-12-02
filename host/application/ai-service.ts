@@ -127,9 +127,18 @@ async function listActiveProviderIds(llm: HostLlmRuntime, signal?: AbortSignal):
   return rawProviders.map(providerIdOf).filter(Boolean);
 }
 
-async function collectCatalogModels(llm: HostLlmRuntime, signal?: AbortSignal): Promise<HostLlmModelEntry[]> {
-  if (typeof llm.listProviders !== 'function' || typeof llm.listModels !== 'function') return [];
-  const providers = await listActiveProviderIds(llm, signal);
+async function collectCatalogModels(
+  llm: HostLlmRuntime,
+  signal?: AbortSignal,
+  preloadedProviders?: string[] | null,
+): Promise<HostLlmModelEntry[]> {
+  if (typeof llm.listModels !== 'function') return [];
+  const providers =
+    preloadedProviders !== undefined
+      ? preloadedProviders
+      : typeof llm.listProviders === 'function'
+        ? await listActiveProviderIds(llm, signal)
+        : null;
   if (!providers || !providers.length) return [];
   const settled = await raceWithAbort(
     Promise.allSettled(providers.map(async (provider) => ({ provider, entries: await llm.listModels!(provider) }))),
@@ -258,13 +267,19 @@ export class AiHostService {
   }
 
   async status(signal?: AbortSignal): Promise<AiHostStatus> {
+    return this.statusWithProviders(signal);
+  }
+
+  private async statusWithProviders(signal?: AbortSignal, preloadedProviders?: string[] | null): Promise<AiHostStatus> {
     const llm = this.getLlm();
     if (!llm) return { available: false, provider: '', model: '', models: [] };
-    let activeProviders: string[] | null = null;
+    let activeProviders: string[] | null = preloadedProviders ?? null;
     let models: HostLlmModelEntry[] = [];
     try {
-      activeProviders = await listActiveProviderIds(llm, signal);
-      models = await collectCatalogModels(llm, signal);
+      if (preloadedProviders === undefined) {
+        activeProviders = await listActiveProviderIds(llm, signal);
+      }
+      models = await collectCatalogModels(llm, signal, activeProviders);
     } catch (error) {
       if (signal?.aborted || (error instanceof AiHostError && error.code === 'ABORTED')) throw error;
       models = [];
@@ -311,12 +326,13 @@ export class AiHostService {
       return { provider: explicitProvider, model: explicitModel };
     }
     const llm = this.getLlm();
-    let activeProviders: string[] | null = null;
+    let activeProviders: string[] | null | undefined;
     if (llm) {
       try {
         activeProviders = await listActiveProviderIds(llm, signal);
       } catch (error) {
         if (signal?.aborted || (error instanceof AiHostError && error.code === 'ABORTED')) throw error;
+        activeProviders = null;
       }
     }
     if (!explicitProvider) {
@@ -324,14 +340,14 @@ export class AiHostService {
         const def = this.getDefaultModel()?.currentSelection();
         const defProvider = trimString(def?.provider);
         const defModel = trimString(def?.model);
-        if (defProvider && defModel && (activeProviders === null || activeProviders.includes(defProvider))) {
+        if (defProvider && defModel && (!activeProviders || activeProviders.includes(defProvider))) {
           return { provider: defProvider, model: defModel };
         }
       } catch {
         /* fallback to full catalog discovery */
       }
     }
-    const current = await this.status(signal);
+    const current = await this.statusWithProviders(signal, activeProviders);
     if (explicitProvider) {
       const match = current.models.find((item) => item.provider === explicitProvider);
       if (match) return { provider: match.provider, model: match.id };

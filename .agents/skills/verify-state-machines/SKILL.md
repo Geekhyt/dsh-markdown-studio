@@ -20,7 +20,7 @@ Use bounded exhaustive BFS model checking (`test/formal-models.test.ts`) to veri
 
 Every pure state-machine module uses the `.machine.ts` suffix inside `src/domain/`:
 - **Strict determinism** (enforced by `test/architecture.test.ts`): zero React, DOM, `window`, `document`, `Date`, `Math.random`, timers, `fetch`, or storage calls.
-- **Single source of truth**: Production callers (`src/app.ts`, `src/application/use-studio-keyboard.ts`, `src/application/use-file-context.ts`) import the exact policy predicates (`computePaneVisibility`, `resolveEditorEscapeOutcome`, `resolveDocumentEscapeAction`, `resolveWindowEscapeAction`, `canHandleImmersiveShortcutPolicy`, `isParentModalOpen`, `shouldKeepCssWorkbenchOnViewChange`, `shouldRestoreSplitOnResize`, `isGenerationCurrent`, `isReloadRequestValid`, `canStartAutosave`, `normalizePermissionState`) that the exhaustive state-space reducer executes, preventing model-vs-code drift.
+- **Single source of truth**: Production callers (`src/app.ts`, `src/application/use-studio-keyboard.ts`, `src/application/use-file-context.ts`) import the exact policy predicates (`computePaneVisibility`, `resolveEditorEscapeOutcome`, `resolveStudioEscape`, `canHandleImmersiveShortcutPolicy`, `isParentModalOpen`, `shouldKeepCssWorkbenchOnViewChange`, `shouldRestoreSplitOnResize`, `isGenerationCurrent`, `isReloadRequestValid`, `canStartAutosave`, `normalizePermissionState`) that the exhaustive state-space reducer executes, preventing model-vs-code drift.
 
 ## 2. Modeled Subsystems & Core Invariants
 
@@ -56,8 +56,8 @@ Move `Sync Commit` forward **only** after confirming the model still describes e
 
 | Subsystem | Model / Check | Covered Production Files | Bounds / Scope | Sync Commit |
 | :--- | :--- | :--- | :--- | :--- |
-| Studio Surface & Overlays | `src/domain/studio-overlay.machine.ts`, `test/formal-models.test.ts` | `src/app.ts`, `src/application/use-studio-keyboard.ts`, `src/ui/dialog-host.ts` | Bounded BFS (`<= 50k` states), `Escape` liveness `<= 8` steps | `540f69e` |
-| Local File Session | `src/domain/file-session.machine.ts`, `test/formal-models.test.ts` | `src/application/use-file-context.ts`, `src/application/use-workspace.ts` | Bounded BFS across generations, autosave, reload, external storage sync | `540f69e` |
+| Studio Surface & Overlays | `src/domain/studio-overlay.machine.ts`, `test/formal-models.test.ts` | `src/app.ts`, `src/application/use-studio-keyboard.ts`, `src/ui/dialog-host.ts` | Exhaustive bounded BFS (`truncated === false`, `<= 25k` cap), `Escape` liveness `<= 8` steps | `540f69e` |
+| Local File Session | `src/domain/file-session.machine.ts`, `test/formal-models.test.ts` | `src/application/use-file-context.ts`, `src/application/use-workspace.ts` | Exhaustive bounded BFS (`truncated === false`) across generations, autosave, reload, external storage sync | `540f69e` |
 | Multi-Tab Store & History | `test/formal-models.test.ts` | `src/application/document-store.ts`, `src/application/use-document-history.ts` | Deterministic 2-tab interleavings + `699ms`/`700ms` undo coalesce boundary | `540f69e` |
 | Asset GC & AI Patch Guards | `test/formal-models.test.ts` | `src/application/asset-gc.ts`, `host/application/image-store.ts`, `src/domain/writing-skills.ts` | Exhaustive `2^7 = 128` protection matrix + protected-token patch guards | `540f69e` |
 

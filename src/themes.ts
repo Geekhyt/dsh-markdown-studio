@@ -19,6 +19,7 @@ import { type CustomTheme, extractCustomThemePreview, findCustomTheme, isCustomT
 import { mix, rgba } from './theme-system/color';
 import { composeRecipe, type Recipe, recipePalette } from './theme-system/compose';
 import { RECIPES } from './theme-system/recipes';
+import { RHYTHMS } from './theme-system/rhythm';
 
 export type { CustomTheme };
 
@@ -38,6 +39,7 @@ export interface ThemeSettings {
 export interface ThemeDefinition {
   id: string;
   defaultAccent: string;
+  defaultLineHeight: number;
   build: (settings: ThemeSettings) => string;
 }
 
@@ -45,6 +47,7 @@ function definitionFor(recipe: Recipe): ThemeDefinition {
   return {
     id: recipe.id,
     defaultAccent: recipe.accent,
+    defaultLineHeight: RHYTHMS[recipe.rhythm].lineHeight,
     build: function (settings: ThemeSettings): string {
       return composeRecipe(recipe, settings);
     },

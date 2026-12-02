@@ -611,4 +611,27 @@ press('e', 'insertMathBlock', { altKey: true, shiftKey: true, code: 'KeyE' });
   assert.equal(wrappedCount, 0, 'Mod+I inside .mdstudio-ai-inline-card button does not mutate editor text');
 }
 
+{
+  const { buildShortcutRows, buildSlashHelpRows } = await import('../src/ui/shortcut-model');
+  const slashRows = buildSlashHelpRows((k) => k);
+  const slashCommandsText = slashRows.map(([cmd]) => cmd).join(' ');
+  for (const required of ['/quote', '/bullet', '/numbered', '/image', '/link']) {
+    assert.ok(slashCommandsText.includes(required), `help drawer slash reference includes ${required}`);
+  }
+  const shortcutRows = buildShortcutRows((k) => k, '⌘', '⇧', '⌥');
+  const shortcutKeys = shortcutRows.map(([key]) => key);
+  assert.ok(
+    shortcutKeys.some((k) => k.includes('⌘⇧S')),
+    'help drawer shortcut reference documents Save As (Mod+Shift+S)',
+  );
+  assert.ok(
+    shortcutKeys.some((k) => k.includes('⌘⌥E')),
+    'help drawer shortcut reference documents inline math Mod+Alt+E alias',
+  );
+  assert.ok(
+    shortcutRows.some(([, label]) => label === 'shortcuts.aiAccept'),
+    'help drawer shortcut reference documents Tab accept for AI rewrite',
+  );
+}
+
 console.log('ok - Notion-aligned, conflict-free formatting, document, multi-line Tab, and macOS Option shortcuts pass');

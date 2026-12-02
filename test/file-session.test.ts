@@ -450,5 +450,79 @@ await unmount();
   });
 }
 
+// Reload triggered while mount-time restoreAssociation() is awaiting permission/getFile waits for restore
+{
+  let releaseRestoreFile!: (text: string) => void;
+  let restoreReadCount = 0;
+  let raceDisk = 'disk-v2';
+  let raceDoc = { id: 'R1', markdown: 'draft-v1' };
+  let raceApi!: FileContextApi;
+  const raceHandle = {
+    kind: 'file',
+    name: 'race.md',
+    queryPermission: async () => 'granted',
+    getFile: async () => {
+      restoreReadCount++;
+      const callIdx = restoreReadCount;
+      return {
+        name: 'race.md',
+        lastModified: callIdx === 1 ? 10 : 20,
+        size: raceDisk.length,
+        text: () =>
+          callIdx === 1
+            ? new Promise<string>((resolve) => {
+                releaseRestoreFile = resolve;
+              })
+            : Promise.resolve(raceDisk),
+      } as File;
+    },
+    createWritable: async () => ({
+      write: async (text: string) => {
+        raceDisk = text;
+      },
+      close: async () => {},
+      abort: async () => {},
+    }),
+  } as unknown as FileSystemFileHandle;
+
+  idb.set('document-ref', { ref: { kind: 'file', handle: raceHandle, articleId: 'R1' } });
+  function RaceProbe() {
+    raceApi = useFileContext({
+      getDocument: () => raceDoc,
+      React,
+      t: (s) => s,
+      notify: () => {},
+      onReload: (text) => {
+        raceDoc = { ...raceDoc, markdown: text };
+      },
+    });
+    return null;
+  }
+  const raceRoot = createRoot(document.getElementById('test')!);
+  await React.act(async () => {
+    raceRoot.render(React.createElement(RaceProbe));
+    await new Promise((resolve) => setTimeout(resolve, 15));
+  });
+  assert.equal(restoreReadCount, 1, 'restoreAssociation is suspended inside getFile().text()');
+  let reloadDone = false;
+  let reloadPromise!: Promise<void>;
+  await React.act(async () => {
+    reloadPromise = raceApi.reload().then(() => {
+      reloadDone = true;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 15));
+  });
+  assert.equal(reloadDone, false, 'reload waits for in-flight restoreAssociation before executing');
+  await React.act(async () => {
+    releaseRestoreFile('disk-v2');
+    await reloadPromise;
+  });
+  assert.equal(raceDoc.markdown, 'disk-v2', 'reload applies fresh disk content after restore finishes');
+  assert.equal(raceApi.conflict, false, 'late restore completion does not overwrite reload with a false conflict');
+  await React.act(async () => {
+    raceRoot.unmount();
+  });
+}
+
 dom.window.close();
 console.log('ok - restored file conflict, stale reload protection, and workspace FS identity safety');

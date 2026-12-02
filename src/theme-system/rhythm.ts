@@ -38,8 +38,8 @@ export const RHYTHMS: Record<RhythmName, Rhythm> = {
   },
 };
 
-export function resolveRhythmLineHeight(name: RhythmName, configured: number): number {
-  return Math.abs(configured - 1.75) < 0.001 ? RHYTHMS[name].lineHeight : configured;
+export function resolveRhythmLineHeight(name: RhythmName, configured?: number): number {
+  return typeof configured === 'number' && Number.isFinite(configured) ? configured : RHYTHMS[name].lineHeight;
 }
 
 export function applyRhythmTokens(p: Palette, name: RhythmName): void {

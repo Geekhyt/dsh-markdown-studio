@@ -576,7 +576,8 @@ export function parseCssDeclarations(block: string): CssDeclaration[] {
     if (segment === ';' || segment === '{' || segment === '}') continue;
     const colon = segment.indexOf(':');
     if (colon <= 0) continue;
-    const prop = segment.slice(0, colon).trim().toLowerCase();
+    const rawProp = segment.slice(0, colon).trim();
+    const prop = rawProp.startsWith('--') ? rawProp : rawProp.toLowerCase();
     const value = segment.slice(colon + 1).trim();
     if (prop && value) declarations.push({ prop, value });
   }

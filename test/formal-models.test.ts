@@ -52,11 +52,12 @@ function exploreStateSpace<S, E>(options: {
   checkInvariants: (state: S) => string[];
   maxStates: number;
   afterVisit?: (state: S, trace: E[]) => void;
-}): { states: number; transitions: number } {
+}): { states: number; transitions: number; truncated: boolean } {
   const visited = new Set<string>();
   const queue: Array<BfsNode<S, E>> = [];
   let head = 0;
   let transitions = 0;
+  let truncated = false;
 
   for (const init of options.initials) {
     const key = options.keyOf(init);
@@ -81,14 +82,18 @@ function exploreStateSpace<S, E>(options: {
       const next = options.step(state, event);
       transitions++;
       const nextKey = options.keyOf(next);
-      if (!visited.has(nextKey) && visited.size < options.maxStates) {
+      if (!visited.has(nextKey)) {
+        if (visited.size >= options.maxStates) {
+          truncated = true;
+          continue;
+        }
         visited.add(nextKey);
         queue.push({ state: next, trace: [...trace, event] });
       }
     }
   }
 
-  return { states: visited.size, transitions };
+  return { states: visited.size, transitions, truncated: truncated || head < queue.length };
 }
 
 /* ------------------------------------------------------------------------- */
@@ -520,18 +525,18 @@ const FILE_EVENTS: FileSessionEvent[] = [
   { type: 'DETACH' },
 ];
 
-// Normalize unbounded counters into a bounded horizon (generation/reloadSeq <= 3) so BFS covers every race shape
+// Normalize unbounded counters into a bounded horizon (generation <= 2, reloadSeq <= 2) so BFS exhausts every race shape without truncation
 function boundedFileStep(state: FileSessionState, event: FileSessionEvent): FileSessionState {
   if (
     (event.type === 'LINK_FILE' ||
       event.type === 'SWITCH_DOC' ||
       event.type === 'DETACH' ||
       (event.type === 'EXTERNAL_STORAGE_SYNC' && event.markdownChanged)) &&
-    state.generation >= 3
+    state.generation >= 2
   ) {
     return state;
   }
-  if (event.type === 'RELOAD_START' && state.reloadSeq >= 3) {
+  if (event.type === 'RELOAD_START' && state.reloadSeq >= 2) {
     return state;
   }
   return stepFileSession(state, event);
@@ -569,12 +574,18 @@ const fileReport = exploreStateSpace<FileSessionState, FileSessionEvent>({
       s.stampByHandle.fileB ?? '-',
     ].join('|'),
   checkInvariants: checkFileSessionInvariants,
-  maxStates: 25_000,
+  maxStates: 75_000,
 });
 
 assert.ok(
   fileReport.states >= 1_000,
   `explored rich file-session concurrency state space (${fileReport.states} states)`,
+);
+assert.equal(studioReport.truncated, false, 'StudioOverlayMachine BFS exhausted full bounded state space');
+assert.equal(
+  fileReport.truncated,
+  false,
+  'FileSessionMachine BFS exhausted full bounded state space without silent truncation',
 );
 assert.equal(normalizePermissionState('granted'), 'granted');
 assert.equal(normalizePermissionState('denied'), 'denied');

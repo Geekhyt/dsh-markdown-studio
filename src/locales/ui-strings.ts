@@ -101,6 +101,7 @@ export const UI_STRINGS_ZH: Record<string, string> = {
   'shortcuts.immersive': '进入 / 退出沉浸模式',
   'shortcuts.search': '搜索 / 替换',
   'shortcuts.save': '保存文件 / 草稿',
+  'shortcuts.saveAs': '另存为本地文件',
   'shortcuts.copy': '复制到公众号',
   'shortcuts.tab': '插入两个空格',
   'shortcuts.outdent': '减少缩进',
@@ -392,6 +393,7 @@ export const UI_STRINGS_ZH: Record<string, string> = {
   localImages: '本地图',
   'menu.writingSkills': '写作 Skill 管理…',
   'shortcuts.aiSkill': '对选中文字执行当前写作 Skill',
+  'shortcuts.aiAccept': '接受 AI 改写建议',
   'ai.switchSkill': '切换或管理写作 Skill',
   'ai.manageSkills': '新建 / 管理自定义 Skill…',
   'ai.managerTitle': '写作 Skill 管理',
@@ -562,6 +564,7 @@ export const UI_STRINGS_EN: Record<string, string> = {
   'shortcuts.immersive': 'Toggle immersive mode',
   'shortcuts.search': 'Search / replace',
   'shortcuts.save': 'Save file / draft',
+  'shortcuts.saveAs': 'Save as local file',
   'shortcuts.copy': 'Copy for WeChat',
   'shortcuts.tab': 'Insert two spaces',
   'shortcuts.outdent': 'Outdent line',
@@ -859,6 +862,7 @@ export const UI_STRINGS_EN: Record<string, string> = {
   localImages: 'local images',
   'menu.writingSkills': 'Writing Skills…',
   'shortcuts.aiSkill': 'Run active writing skill on selection',
+  'shortcuts.aiAccept': 'Accept AI rewrite',
   'ai.switchSkill': 'Switch or manage writing skills',
   'ai.manageSkills': 'New / Manage custom skills…',
   'ai.managerTitle': 'Writing Skills',
@@ -985,7 +989,7 @@ export function createStudioLocaleController(React: typeof ReactNamespace, names
     }
     if (value && value !== key) return value;
     const dict = lang() === 'zh' ? UI_STRINGS_ZH : UI_STRINGS_EN;
-    return dict[key] || UI_STRINGS_EN[key] || key;
+    return dict[key] ?? UI_STRINGS_EN[key] ?? key;
   }
 
   function useLocaleRevision(): number {

@@ -99,6 +99,13 @@ const mutations: Mutation[] = [
     test: 'test/wechat-html.test.ts',
   },
   {
+    name: 'reintroduce detached-DOM isConnected bug in WeChat clipboard phrasing sanitizer',
+    file: 'src/adapters/wechat-clipboard-dom.ts',
+    find: 'if (!root.contains(section)) return;',
+    replace: 'if (!section.isConnected) return;',
+    test: 'test/wechat-html.test.ts',
+  },
+  {
     name: 'disable ZIP budget enforcement',
     file: 'src/adapters/zip.ts',
     find: "throw new Error('ZIP_LIMIT_EXCEEDED');",

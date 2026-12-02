@@ -299,6 +299,7 @@ export function useFileContext(options: FileContextOptions): FileContextApi {
       });
     await enqueueFileOp(async () => {
       try {
+        await restoringRef.current;
         if (!valid()) return;
         if (handle.queryPermission) {
           const perm = await handle.queryPermission({ mode: 'read' });

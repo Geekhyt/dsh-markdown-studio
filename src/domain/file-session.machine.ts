@@ -117,11 +117,15 @@ export function initialFileSessionState(): FileSessionState {
     autosaveArmedFor: null,
     pendingWrite: null,
     pendingReload: null,
-    docContent: { doc1: 1, doc2: 10 },
-    diskContent: { fileA: 1, fileB: 10 },
+    docContent: { doc1: 1, doc2: 1 },
+    diskContent: { fileA: 1, fileB: 1 },
     stampByHandle: { fileA: 1, fileB: null },
     lastCommittedWrite: null,
   };
+}
+
+function nextContentVersion(version: number): number {
+  return version === 1 ? 2 : 1;
 }
 
 function isDiskConflicted(state: FileSessionState, handle: 'fileA' | 'fileB'): boolean {
@@ -174,7 +178,7 @@ function completeWrite(state: FileSessionState): FileSessionState {
 
 function completeReload(state: FileSessionState): FileSessionState {
   const op = state.pendingReload;
-  if (!op || state.pendingWrite !== null) return state;
+  if (!op || state.restoring || state.pendingWrite !== null) return state;
   const cleared = { ...state, pendingReload: null };
   const valid = isReloadRequestValid({
     capturedGeneration: op.generation,
@@ -279,7 +283,7 @@ function stepLifecycleEvent(state: FileSessionState, event: FileSessionLifecycle
 function stepRuntimeEvent(base: FileSessionState, event: FileSessionRuntimeEvent): FileSessionState {
   switch (event.type) {
     case 'EDIT_DOC': {
-      const nextVer = ((base.docContent[base.activeDocId] + 1) % 3) + 1;
+      const nextVer = nextContentVersion(base.docContent[base.activeDocId]);
       const hasLinked = base.linkedHandle !== 'none';
       return {
         ...base,
@@ -290,7 +294,7 @@ function stepRuntimeEvent(base: FileSessionState, event: FileSessionRuntimeEvent
     }
     case 'EXTERNAL_STORAGE_SYNC': {
       if (!event.markdownChanged) return base;
-      const nextVer = ((base.docContent[base.activeDocId] + 1) % 3) + 1;
+      const nextVer = nextContentVersion(base.docContent[base.activeDocId]);
       const updatedDocs = { ...base.docContent, [base.activeDocId]: nextVer };
       return {
         ...base,
@@ -308,7 +312,7 @@ function stepRuntimeEvent(base: FileSessionState, event: FileSessionRuntimeEvent
       };
     }
     case 'EXTERNAL_MODIFY': {
-      const nextDisk = ((base.diskContent[event.handle] + 1) % 3) + 1;
+      const nextDisk = nextContentVersion(base.diskContent[event.handle]);
       return { ...base, diskContent: { ...base.diskContent, [event.handle]: nextDisk } };
     }
     case 'SET_PERMISSION':
