@@ -2,6 +2,7 @@ import type * as ReactNamespace from 'react';
 import type { SelectionRange } from '../domain/article';
 import type { EditorApi } from '../domain/editor-types';
 import { computeSafePopoverPos, type SurfaceRect } from '../domain/surface-geometry';
+import { hasNonEmptySelection } from '../domain/writing-skills';
 import { collectSurfaceObstacles } from '../runtime/dom-surfaces';
 import { useDocumentEvent, useLatest, useMountDisposable } from '../runtime/react-lifecycle';
 
@@ -56,8 +57,8 @@ function hasSelectedProse(
   markdown: string,
   range: SelectionRange & { head?: number; programmatic?: boolean },
 ): boolean {
-  if (range.programmatic || range.end <= range.start) return false;
-  return Boolean(markdown.slice(range.start, range.end).trim());
+  if (range.programmatic) return false;
+  return hasNonEmptySelection(markdown, range);
 }
 
 function isBubbleInteractiveTarget(target: EventTarget | null): boolean {

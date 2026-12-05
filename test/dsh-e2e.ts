@@ -147,24 +147,27 @@ try {
     'Mermaid renders in DSH',
   );
 
-  // Verify default sidebar-expanded DSH window (1280x800 -> ~1024px studio width) keeps toolbar pure and free of overflow
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.waitForTimeout(250);
   const expandedToolbarCheck = await page.evaluate(() => {
     const toolbar = document.querySelector('.mdstudio-toolbar') as HTMLElement | null;
     const fmt = document.querySelector('.mdstudio-format-trigger') as HTMLElement | null;
-    const toolbarSkill = document.querySelector('.mdstudio-toolbar .mdstudio-skill-split');
+    const toolbarSkillTrigger = document.querySelector('.mdstudio-toolbar .mdstudio-skill-toolbar-trigger');
     const floatingSkill = document.querySelector('.mdstudio-skill-split.is-floating');
     if (!toolbar || !fmt) return null;
     return {
       toolbarScroll: toolbar.scrollWidth,
       toolbarClient: toolbar.clientWidth,
-      hasToolbarSkill: toolbarSkill !== null,
+      hasToolbarSkillTrigger: toolbarSkillTrigger !== null,
       hasFloatingSkillWithoutSelection: floatingSkill !== null,
     };
   });
   assert.ok(expandedToolbarCheck, 'toolbar exists in sidebar-expanded DSH');
-  assert.equal(expandedToolbarCheck.hasToolbarSkill, false, 'formatting toolbar contains no AI button');
+  assert.equal(
+    expandedToolbarCheck.hasToolbarSkillTrigger,
+    true,
+    'editor toolbar exposes unified Writing Skills dropdown trigger',
+  );
   assert.equal(
     expandedToolbarCheck.hasFloatingSkillWithoutSelection,
     false,
@@ -388,6 +391,30 @@ try {
     undefined,
     { timeout: 3000 },
   );
+
+  await page.locator('.mdstudio-toolbar .mdstudio-skill-toolbar-trigger').click();
+  await page.waitForSelector('.mdstudio-skill-menu-list', { timeout: 3000 });
+  const skillMenuCheck = await page.evaluate(() => {
+    const menu = document.querySelector('.mdstudio-skill-menu-list') as HTMLElement | null;
+    const builtin = Array.from(menu?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') || []).find((el) =>
+      (el.textContent || '').includes('去 AI 味'),
+    );
+    return {
+      material: menu?.getAttribute('data-menu-material') || '',
+      hasSelectionGroup: Boolean((menu?.textContent || '').includes('选中文本后可用')),
+      builtinDisabled: Boolean(builtin?.disabled),
+    };
+  });
+  assert.equal(skillMenuCheck.material, 'translucent', 'toolbar Skill menu uses genuine DSH translucent MenuSurface');
+  assert.equal(skillMenuCheck.hasSelectionGroup, true, 'toolbar Skill menu renders selection-only group label in DSH');
+  assert.equal(
+    skillMenuCheck.builtinDisabled,
+    true,
+    'toolbar Skill menu disables built-in skill without selection in DSH',
+  );
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.mdstudio-skill-menu-list', { state: 'detached', timeout: 3000 });
+  await page.locator('.cm-line').first().click();
   for (let level = 1; level <= 6; level++) {
     await page.locator('.cm-line').first().click();
     await page.keyboard.press((process.platform === 'darwin' ? 'Meta+' : 'Control+') + String(level));
@@ -869,8 +896,8 @@ try {
   await page.keyboard.press('ArrowRight');
   await page.waitForSelector('.mdstudio-skill-split.is-floating', { state: 'detached', timeout: 3000 });
 
-  await page.locator('.mdstudio-header button[aria-label="更多"]').click();
-  await page.getByRole('menuitem', { name: /写作 Skill 管理/ }).click();
+  await page.locator('.mdstudio-toolbar .mdstudio-skill-toolbar-trigger').click();
+  await page.getByRole('menuitem', { name: /新建 \/ 管理自定义 Skill/ }).click();
   await page.waitForSelector('[role="dialog"].mdstudio-skill-modal', { timeout: 5000 });
   const headlessSkillModal = await page.evaluate(() => {
     const dialog = document.querySelector('[role="dialog"].mdstudio-skill-modal') as HTMLElement | null;
@@ -896,7 +923,10 @@ try {
   }
   await page.getByRole('button', { name: '新建', exact: true }).click();
   await page.waitForSelector('.mdstudio-skill-cm-box .cm-editor', { timeout: 5000 });
-  await page.locator('.mdstudio-skill-modal input:not([type="file"])').first().fill('DSH 专栏风格');
+  await page
+    .locator('.mdstudio-skill-modal input:not([type="file"]):not([type="checkbox"])')
+    .first()
+    .fill('DSH 专栏风格');
   await page.getByRole('button', { name: '保存 Skill' }).click();
   await page.waitForTimeout(120);
   const savedLocalSkill = await page.evaluate(() => window.localStorage.getItem('dsh.markdown-studio.skills.v1') || '');

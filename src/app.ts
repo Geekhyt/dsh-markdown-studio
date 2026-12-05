@@ -77,7 +77,7 @@ import {
   shouldKeepDrawerOnNavigation,
   shouldRestoreSplitOnResize,
 } from './domain/studio-overlay.machine';
-import type { WritingSkill } from './domain/writing-skills';
+import { hasNonEmptySelection, type WritingSkill } from './domain/writing-skills';
 import { createStudioLocaleController } from './locales/ui-strings';
 import { isElementVisible, resolveSafeFocusTarget, useElementBinding } from './runtime/dom-surfaces';
 import {
@@ -242,23 +242,44 @@ function countMarkdownWords(text: string): number {
   return words;
 }
 
-function buildEditorAiModel(
-  skillsApi: WritingSkillsApi,
-  bubblePos: { top: number; left: number } | null,
-  onOpenManager: () => void,
-): EditorAiModel {
+interface EditorAiModelInput {
+  skillsApi: WritingSkillsApi;
+  bubblePos: { top: number; left: number } | null;
+  hasSelection: () => boolean;
+  onOpenManager: () => void;
+  onClearSelectionBubble: () => void;
+}
+
+function canReturnFocusToEditor(active: Element | null, root: HTMLElement | null): boolean {
+  if (!active || active === document.body || active === document.documentElement) return true;
+  if (typeof active.closest !== 'function') return false;
+  if (
+    active.closest(
+      '.mdstudio-editor-wrap, .mdstudio-skill-toolbar-trigger, .mdstudio-skill-menu-list, .mdstudio-ai-banner',
+    )
+  ) {
+    return true;
+  }
+  return Boolean(root && !root.contains(active) && active.closest('[role="menu"]'));
+}
+
+function buildEditorAiModel(input: EditorAiModelInput): EditorAiModel {
+  const { skillsApi } = input;
   return {
     skills: skillsApi.skills,
     activeSkill: skillsApi.activeSkill,
     session: skillsApi.session,
     inlineBlocks: skillsApi.buildInlineBlocks(),
     diffTransition: skillsApi.diffTransition,
-    selectionBubblePos: skillsApi.session ? null : bubblePos,
+    selectionBubblePos: skillsApi.session ? null : input.bubblePos,
+    hasSelection: input.hasSelection,
     onRunSkill: (skill?: WritingSkill) => {
       void skillsApi.runSkill(skill);
     },
-    onOpenManager,
+    onRetry: skillsApi.retrySession,
+    onOpenManager: input.onOpenManager,
     onCancel: skillsApi.cancelSession,
+    onClearSelectionBubble: input.onClearSelectionBubble,
   };
 }
 
@@ -482,6 +503,16 @@ export function createClientPlugin(
       scheduleFocusTimer(focusEditor, 30);
     }
 
+    function focusEditorForSkill(): void {
+      const tryFocus = (): void => {
+        if (!pageAliveRef.current) return;
+        if (!canReturnFocusToEditor(document.activeElement, rootRef.current)) return;
+        focusEditor();
+      };
+      tryFocus();
+      void Promise.resolve().then(tryFocus);
+    }
+
     function captureDialogTriggerFocus(preferEditor = false): void {
       cancelFocusTimer();
       if (preferEditor) {
@@ -645,7 +676,7 @@ export function createClientPlugin(
       editorValue,
       selection,
       setMarkdown,
-      focusEditor: focusEditorSoon,
+      focusEditor: focusEditorForSkill,
       download: downloadFile,
     });
 
@@ -1678,11 +1709,6 @@ export function createClientPlugin(
             captureDialogTriggerFocus();
             docCommands.handleImportClick();
           },
-          onManageSkills: () => {
-            captureDialogTriggerFocus();
-            dismissTransientOverlays({ keepSearch: true, keepDrawer: true });
-            writingSkills.openManager(null);
-          },
           onCopyText: copyActions.copyPlainText,
           onShortcuts: () => {
             dismissEditorTransients(true);
@@ -1899,13 +1925,22 @@ export function createClientPlugin(
             },
             onRefreshSlash: slashMenu.refreshFromCaret,
           },
-          ai: buildEditorAiModel(writingSkills, selectionBubbleVisible ? selectionBubble.pos : null, () => {
-            captureDialogTriggerFocus(true);
-            selectionBubble.clear();
-            setMenuOpen(false);
-            slashMenu.close();
-            setOutlineOpen(false);
-            writingSkills.openManager(null);
+          ai: buildEditorAiModel({
+            skillsApi: writingSkills,
+            bubblePos: selectionBubbleVisible ? selectionBubble.pos : null,
+            hasSelection: () => hasNonEmptySelection(editorValue(), selection()),
+            onOpenManager: () => {
+              captureDialogTriggerFocus(true);
+              selectionBubble.clear();
+              setMenuOpen(false);
+              slashMenu.close();
+              setOutlineOpen(false);
+              writingSkills.openManager(null);
+            },
+            onClearSelectionBubble: () => {
+              selectionBubble.clear();
+              selectionBubble.clearPointer();
+            },
           }),
         }),
 

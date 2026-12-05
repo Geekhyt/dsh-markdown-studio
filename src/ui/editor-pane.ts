@@ -5,14 +5,14 @@ import type { AiReviewSession } from '../application/use-writing-skills';
 import type { Heading } from '../domain/article';
 import type { EditorApi, EditorDiffTransition, EditorInlineBlock, EditorSelection } from '../domain/editor-types';
 import { computeSafePopoverPos } from '../domain/surface-geometry';
-import type { WritingSkill } from '../domain/writing-skills';
+import { isSkillSessionBusy, type WritingSkill } from '../domain/writing-skills';
 import { collectSurfaceObstacles, hasVisibleElement } from '../runtime/dom-surfaces';
 import { useDocumentEvent, useWindowEvent } from '../runtime/react-lifecycle';
 import type { DshMenuEntry } from '../types/dsh-primitives';
 import { CodeMirrorEditor } from './codemirror-editor';
 import type { IconName } from './icons';
 import { toMenuShortcut } from './shortcut-model';
-import { AiReviewOverlay, SkillSplitTrigger } from './skill-controls';
+import { AiReviewOverlay, SkillSplitTrigger, ToolbarSkillMenu } from './skill-controls';
 import type { UiKit } from './ui-kit';
 
 export interface EditorToolbarModel {
@@ -132,9 +132,12 @@ export interface EditorAiModel {
   inlineBlocks: readonly EditorInlineBlock[];
   diffTransition: EditorDiffTransition | null;
   selectionBubblePos: { top: number; left: number } | null;
+  hasSelection: () => boolean;
   onRunSkill: (skill?: WritingSkill) => void;
+  onRetry: () => void;
   onOpenManager: () => void;
   onCancel: () => void;
+  onClearSelectionBubble: () => void;
 }
 
 export interface EditorPaneProps {
@@ -521,9 +524,7 @@ function renderAiReviewOverlay(props: EditorPaneProps): ReactNode {
     useCodeMirror: content.useCodeMirror,
     inlineBlocks: ai.inlineBlocks,
     onCancel: ai.onCancel,
-    onRetry: function () {
-      ai.onRunSkill(ai.session?.skill);
-    },
+    onRetry: ai.onRetry,
   });
 }
 
@@ -538,10 +539,8 @@ function renderFloatingSkillTrigger(props: EditorPaneProps): ReactNode {
     modKey: toolbar.modKey,
     skills: ai.skills,
     activeSkill: ai.activeSkill,
-    busy: false,
     style: { top: ai.selectionBubblePos.top, left: ai.selectionBubblePos.left },
     onRun: ai.onRunSkill,
-    onOpenManager: ai.onOpenManager,
   });
 }
 
@@ -738,6 +737,11 @@ export function EditorPane(props: EditorPaneProps): ReactNode {
 
   const activeSlashItem = props.slash.open ? props.slash.items[props.slash.selected] : undefined;
   const activeSlashId = activeSlashItem ? 'mdstudio-slash-opt-' + activeSlashItem.id : null;
+  const dismissToolbarPopovers = function (): void {
+    outline.onClose();
+    props.slash.onClose?.();
+    props.ai?.onClearSelectionBubble();
+  };
 
   return h(
     'div',
@@ -773,10 +777,7 @@ export function EditorPane(props: EditorPaneProps): ReactNode {
         t: t,
         icons: icons,
         toolbar: toolbar,
-        onOpen: function () {
-          outline.onClose();
-          props.slash.onClose?.();
-        },
+        onOpen: dismissToolbarPopovers,
       }),
       h(
         icons.ToolButton,
@@ -839,6 +840,23 @@ export function EditorPane(props: EditorPaneProps): ReactNode {
           h(icons.Icon, { name: 'listTree', size: 15 }),
         ),
       ),
+      props.ai ? h('span', { className: 'mdstudio-tool-sep' }) : null,
+      props.ai
+        ? h(ToolbarSkillMenu, {
+            key: 'skill-menu-' + String(props.visible) + '-' + String(toolbar.overlayEpoch || 0),
+            React: props.React,
+            t,
+            ui: icons,
+            modKey: toolbar.modKey,
+            skills: props.ai.skills,
+            activeSkill: props.ai.activeSkill,
+            busy: isSkillSessionBusy(props.ai.session?.status),
+            hasSelection: props.ai.hasSelection,
+            onRun: props.ai.onRunSkill,
+            onOpenManager: props.ai.onOpenManager,
+            onOpen: dismissToolbarPopovers,
+          })
+        : null,
     ),
     renderFileStatusBanner(props),
     renderAiReviewOverlay(props),

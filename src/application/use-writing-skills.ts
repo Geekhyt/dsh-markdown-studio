@@ -4,17 +4,22 @@ import { loadWritingSkills, saveWritingSkills } from '../adapters/storage';
 import type { SelectionRange } from '../domain/article';
 import { computeTextDiff } from '../domain/text-diff';
 import {
+  type AiSessionPhase,
   allWritingSkills,
   applySkillPatches,
   BUILTIN_HUMANIZER_ID,
+  buildCursorSkillPrompt,
   buildSelectionSkillPrompt,
   createCustomSkillId,
   findWritingSkill,
   hasMissingProtectedTokens,
+  isSkillSessionBusy,
   MAX_CUSTOM_SKILLS,
+  type ParsedSkillMarkdown,
   parseSkillMarkdown,
   removeCustomSkill,
   resolveActiveSkill,
+  resolveSkillRunRange,
   type SkillPatch,
   sanitizeWritingSkillState,
   serializeSkillMarkdown,
@@ -30,7 +35,7 @@ type Notify = (text: string, tone?: 'success' | 'error' | 'info') => void;
 const EMPTY_INLINE_BLOCKS: readonly EditorInlineBlock[] = [];
 
 export interface AiReviewSession {
-  status: 'streaming' | 'ready' | 'error';
+  status: AiSessionPhase;
   skill: WritingSkill;
   baseMarkdown: string;
   selectionRange: SelectionRange;
@@ -45,6 +50,7 @@ export interface SaveSkillInput {
   description: string;
   instructions: string;
   setAsDefault: boolean;
+  allowEmptySelection?: boolean;
 }
 
 export interface UseWritingSkillsOptions {
@@ -79,10 +85,9 @@ export interface WritingSkillsApi {
   saveCustom: (input: SaveSkillInput) => WritingSkill | null;
   deleteCustom: (id: string) => void;
   exportSkill: (skill: WritingSkill) => void;
-  importSkillText: (
-    file: File | null | undefined,
-  ) => Promise<{ name: string; description: string; instructions: string } | null>;
-  runSkill: (overrideSkill?: WritingSkill, explicitRange?: SelectionRange) => Promise<void>;
+  importSkillText: (file: File | null | undefined) => Promise<ParsedSkillMarkdown | null>;
+  runSkill: (overrideSkill?: WritingSkill) => Promise<void>;
+  retrySession: () => void;
   acceptPatch: (id: string) => void;
   dismissPatch: (id: string) => void;
   cancelSession: () => void;
@@ -96,14 +101,15 @@ function buildSelectionStreamingBlock(
   onRetry: () => void,
 ): EditorInlineBlock {
   const isErr = session.status === 'error';
+  const isInsert = session.selectionRange.start === session.selectionRange.end;
   return {
     id: 'sel-stream',
     from: session.selectionRange.start,
     to: session.selectionRange.end,
-    text: isErr ? session.error : session.streamText || t('ai.generating'),
+    text: isErr ? session.error : session.streamText || t(isInsert ? 'ai.generatingInsert' : 'ai.generating'),
     status: session.status,
-    ariaLabel: t('ai.inlineCardLabel'),
-    primaryLabel: t('ai.replace'),
+    ariaLabel: t(isInsert ? 'ai.inlineInsertLabel' : 'ai.inlineCardLabel'),
+    primaryLabel: t(isInsert ? 'ai.insert' : 'ai.replace'),
     secondaryLabel: session.status === 'streaming' ? t('ai.stop') : t('ai.discard'),
     retryLabel: isErr ? t('ai.retry') : undefined,
     onPrimary: onCancel,
@@ -118,32 +124,26 @@ function buildPatchInlineBlock(
   onAccept: () => void,
   onDismiss: () => void,
 ): EditorInlineBlock {
-  const warn = hasMissingProtectedTokens(patch.original, patch.replacement) ? t('ai.syntaxWarn') : undefined;
-  const diff = computeTextDiff(patch.original, patch.replacement);
+  const isInsert = patch.start === patch.end;
+  const warn =
+    !isInsert && hasMissingProtectedTokens(patch.original, patch.replacement) ? t('ai.syntaxWarn') : undefined;
+  const diff = isInsert ? null : computeTextDiff(patch.original, patch.replacement);
   return {
     id: patch.id,
     from: patch.start,
     to: patch.end,
     text: patch.replacement,
-    delParts: diff.delParts,
-    addParts: diff.addParts,
-    delOffsets: diff.delOffsets,
+    delParts: diff?.delParts,
+    addParts: diff?.addParts,
+    delOffsets: diff?.delOffsets,
     status: 'ready',
-    ariaLabel: t('ai.inlineCardLabel'),
+    ariaLabel: t(isInsert ? 'ai.inlineInsertLabel' : 'ai.inlineCardLabel'),
     warning: warn,
-    primaryLabel: t('ai.replace'),
+    primaryLabel: t(isInsert ? 'ai.insert' : 'ai.replace'),
     secondaryLabel: t('ai.discard'),
     onPrimary: onAccept,
     onSecondary: onDismiss,
   };
-}
-
-function trimSelectionNewlines(markdown: string, raw: SelectionRange): SelectionRange {
-  let start = raw.start;
-  let end = raw.end;
-  while (start < end && (markdown[start] === '\n' || markdown[start] === '\r')) start++;
-  while (end > start && (markdown[end - 1] === '\n' || markdown[end - 1] === '\r')) end--;
-  return { start, end };
 }
 
 function isPartialInlineSpan(markdown: string, start: number, end: number): boolean {
@@ -154,6 +154,17 @@ function isPartialInlineSpan(markdown: string, start: number, end: number): bool
 }
 
 function toAcceptTransition(seq: number, patch: SkillPatch, baseMarkdown: string): EditorDiffTransition {
+  if (patch.start === patch.end) {
+    return {
+      kind: 'accept',
+      seq,
+      from: patch.start,
+      to: patch.start + patch.replacement.length,
+      inlinePhrase: false,
+      ghostParts: [],
+      offsets: [{ fromOffset: 0, toOffset: patch.replacement.length }],
+    };
+  }
   const diff = computeTextDiff(patch.original, patch.replacement);
   const inlinePhrase = isPartialInlineSpan(baseMarkdown, patch.start, patch.end);
   return {
@@ -186,13 +197,16 @@ export function useWritingSkills(options: UseWritingSkillsOptions): WritingSkill
   const [managerOpen, setManagerOpen] = React.useState(false);
   const [managerTargetId, setManagerTargetId] = React.useState<string | null>(null);
   const [session, setSession] = React.useState<AiReviewSession | null>(null);
-  const [diffTransition, setDiffTransition] = React.useState<EditorDiffTransition | null>(null);
+  const [diffTransitionState, setDiffTransitionState] = React.useState<{
+    value: EditorDiffTransition;
+    expectedMarkdown?: string;
+  } | null>(null);
   const abortRef = React.useRef<AbortController | null>(null);
   const transitionTimerRef = React.useRef<number | null>(null);
   const transitionSeqRef = React.useRef(0);
-  const transitionMarkdownRef = React.useRef<string | undefined>(undefined);
   const skillStateRef = React.useRef(skillState);
   const sessionRef = useLatest(React, session);
+  const diffTransitionStateRef = useLatest(React, diffTransitionState);
   const optionsRef = useLatest(React, options);
 
   const clearTransitionTimer = (): void => {
@@ -204,12 +218,10 @@ export function useWritingSkills(options: UseWritingSkillsOptions): WritingSkill
 
   const startDiffTransition = (next: EditorDiffTransition, durationMs: number, expectedMarkdown?: string): void => {
     clearTransitionTimer();
-    transitionMarkdownRef.current = expectedMarkdown;
-    setDiffTransition(next);
+    setDiffTransitionState({ value: next, expectedMarkdown });
     transitionTimerRef.current = window.setTimeout(() => {
       transitionTimerRef.current = null;
-      transitionMarkdownRef.current = undefined;
-      setDiffTransition(null);
+      setDiffTransitionState(null);
     }, durationMs);
   };
 
@@ -234,8 +246,7 @@ export function useWritingSkills(options: UseWritingSkillsOptions): WritingSkill
       abortRef.current = null;
     }
     clearTransitionTimer();
-    transitionMarkdownRef.current = undefined;
-    setDiffTransition(null);
+    setDiffTransitionState(null);
     setSession(null);
   };
 
@@ -250,26 +261,26 @@ export function useWritingSkills(options: UseWritingSkillsOptions): WritingSkill
       return;
     }
     setSession(null);
+    optionsRef.current.focusEditor?.();
   };
 
   const sessionStale = Boolean(options.markdown !== undefined && session && session.baseMarkdown !== options.markdown);
   const transitionStale = Boolean(
     options.markdown !== undefined &&
-      diffTransition !== null &&
-      transitionMarkdownRef.current !== undefined &&
-      transitionMarkdownRef.current !== options.markdown,
+      diffTransitionState !== null &&
+      diffTransitionState.expectedMarkdown !== undefined &&
+      diffTransitionState.expectedMarkdown !== options.markdown,
   );
 
   useDebouncedKeyTask(React, String(options.markdown ?? ''), 0, sessionStale || transitionStale, () => {
     if (sessionRef.current && sessionRef.current.baseMarkdown !== optionsRef.current.markdown) {
       resetSession();
     } else if (
-      transitionMarkdownRef.current !== undefined &&
-      transitionMarkdownRef.current !== optionsRef.current.markdown
+      diffTransitionStateRef.current?.expectedMarkdown !== undefined &&
+      diffTransitionStateRef.current.expectedMarkdown !== optionsRef.current.markdown
     ) {
       clearTransitionTimer();
-      transitionMarkdownRef.current = undefined;
-      setDiffTransition(null);
+      setDiffTransitionState(null);
     }
   });
 
@@ -311,7 +322,13 @@ export function useWritingSkills(options: UseWritingSkillsOptions): WritingSkill
       return null;
     }
     const id = resolveSkillSaveId(input.id);
-    const saved: WritingSkill = { id, name, description: input.description.trim(), instructions };
+    const saved: WritingSkill = {
+      id,
+      name,
+      description: input.description.trim(),
+      instructions,
+      ...(input.allowEmptySelection ? { allowEmptySelection: true } : {}),
+    };
     const nextList = upsertCustomSkill(current.customSkills, saved);
     const activeSkillId = resolveNextActiveSkillId(current.activeSkillId, id, input.setAsDefault);
     const { state: committed, persisted } = commitSkillState({ activeSkillId, customSkills: nextList });
@@ -336,9 +353,7 @@ export function useWritingSkills(options: UseWritingSkillsOptions): WritingSkill
     }
   };
 
-  const importSkillText = async (
-    file: File | null | undefined,
-  ): Promise<{ name: string; description: string; instructions: string } | null> => {
+  const importSkillText = async (file: File | null | undefined): Promise<ParsedSkillMarkdown | null> => {
     if (!file) return null;
     try {
       if (file.size > 1_000_000) throw new Error('skill file too large');
@@ -362,14 +377,22 @@ export function useWritingSkills(options: UseWritingSkillsOptions): WritingSkill
     controller: AbortController,
   ): Promise<void> => {
     const liveStart = optionsRef.current;
-    const selectedText = markdown.slice(range.start, range.end);
-    const { system, prompt } = buildSelectionSkillPrompt({
-      skill,
-      title: liveStart.title(),
-      markdown,
-      start: range.start,
-      end: range.end,
-    });
+    const isCursorInsert = range.start === range.end;
+    const selectedText = isCursorInsert ? '' : markdown.slice(range.start, range.end);
+    const { system, prompt } = isCursorInsert
+      ? buildCursorSkillPrompt({
+          skill,
+          title: liveStart.title(),
+          markdown,
+          cursor: range.start,
+        })
+      : buildSelectionSkillPrompt({
+          skill,
+          title: liveStart.title(),
+          markdown,
+          start: range.start,
+          end: range.end,
+        });
     setSession({
       status: 'streaming',
       skill,
@@ -394,12 +417,16 @@ export function useWritingSkills(options: UseWritingSkillsOptions): WritingSkill
     const rawUnwrapped = unwrapMarkdownFenceIfProse((raw || res.text).trimEnd(), selectedText).replace(/\r\n?/g, '\n');
     const unwrappedRaw = !selectedText.startsWith('\n') ? rawUnwrapped.replace(/^\n+/, '') : rawUnwrapped;
     const cleanText = unwrappedRaw.trim();
-    if (!cleanText || cleanText === selectedText.trim()) {
+    if (!cleanText || (!isCursorInsert && cleanText === selectedText.trim())) {
       setSession(null);
-      optionsRef.current.notify(optionsRef.current.t('ai.noChangesNeeded'), 'info');
+      optionsRef.current.notify(
+        optionsRef.current.t(isCursorInsert ? 'ai.emptyGeneration' : 'ai.noChangesNeeded'),
+        'info',
+      );
+      optionsRef.current.focusEditor?.();
       return;
     }
-    const isInlineSpan = !selectedText.includes('\n');
+    const isInlineSpan = !isCursorInsert && !selectedText.includes('\n');
     const leadSpace = isInlineSpan ? /^[ \t]+/.exec(selectedText)?.[0] || '' : '';
     const trailSpace = isInlineSpan ? /[ \t]+$/.exec(selectedText)?.[0] || '' : '';
     const replacement = isInlineSpan ? leadSpace + cleanText + trailSpace : unwrappedRaw;
@@ -413,29 +440,11 @@ export function useWritingSkills(options: UseWritingSkillsOptions): WritingSkill
     setSession((prev) => (prev ? { ...prev, status: 'ready', patches: [patch] } : null));
   };
 
-  const runSkill = async (overrideSkill?: WritingSkill, explicitRange?: SelectionRange): Promise<void> => {
-    const live = optionsRef.current;
-    const markdown = live.editorValue();
-    const liveSelection = live.selection();
-    const rawRange =
-      explicitRange && explicitRange.end > explicitRange.start
-        ? explicitRange
-        : liveSelection.end > liveSelection.start
-          ? liveSelection
-          : sessionRef.current?.status === 'error'
-            ? sessionRef.current.selectionRange
-            : liveSelection;
-    const range = trimSelectionNewlines(markdown, rawRange);
-    const hasSelection = range.end > range.start && markdown.slice(range.start, range.end).trim().length > 0;
-    if (!hasSelection) return;
+  const executeSkillRun = async (skill: WritingSkill, markdown: string, range: SelectionRange): Promise<void> => {
     if (abortRef.current) abortRef.current.abort();
     clearTransitionTimer();
-    setDiffTransition(null);
-    const resolvedOverride = overrideSkill ? findWritingSkill(skillStateRef.current, overrideSkill.id) : null;
-    const skill = resolvedOverride || resolveActiveSkill(skillStateRef.current);
-    if (resolvedOverride && resolvedOverride.id !== skillStateRef.current.activeSkillId) {
-      commitSkillState({ ...skillStateRef.current, activeSkillId: resolvedOverride.id });
-    }
+    setDiffTransitionState(null);
+    optionsRef.current.focusEditor?.();
     const controller = new AbortController();
     abortRef.current = controller;
     try {
@@ -448,6 +457,29 @@ export function useWritingSkills(options: UseWritingSkillsOptions): WritingSkill
     } finally {
       if (abortRef.current === controller) abortRef.current = null;
     }
+  };
+
+  const runSkill = async (overrideSkill?: WritingSkill): Promise<void> => {
+    if (isSkillSessionBusy(sessionRef.current?.status)) return;
+    const live = optionsRef.current;
+    const markdown = live.editorValue();
+    const resolvedOverride = overrideSkill ? findWritingSkill(skillStateRef.current, overrideSkill.id) : null;
+    const skill = resolvedOverride || resolveActiveSkill(skillStateRef.current);
+    const range = resolveSkillRunRange(markdown, skill, live.selection());
+    if (!range) return;
+    if (resolvedOverride && resolvedOverride.id !== skillStateRef.current.activeSkillId) {
+      commitSkillState({ ...skillStateRef.current, activeSkillId: resolvedOverride.id });
+    }
+    await executeSkillRun(skill, markdown, range);
+  };
+
+  const retrySession = (): void => {
+    const active = sessionRef.current;
+    if (!active || active.status !== 'error') return;
+    const markdown = optionsRef.current.editorValue();
+    const candidate = findWritingSkill(skillStateRef.current, active.skill.id) || active.skill;
+    const range = resolveSkillRunRange(markdown, candidate, active.selectionRange);
+    if (range) void executeSkillRun(candidate, markdown, range);
   };
 
   const acceptPatch = (id: string): void => {
@@ -491,13 +523,7 @@ export function useWritingSkills(options: UseWritingSkillsOptions): WritingSkill
   const memoInlineBlocks = React.useMemo<readonly EditorInlineBlock[]>(() => {
     if (!session) return EMPTY_INLINE_BLOCKS;
     if (session.patches.length === 0) {
-      return [
-        buildSelectionStreamingBlock(session, t, cancelSession, () => {
-          const liveSkill =
-            findWritingSkill(skillStateRef.current, session.skill.id) || resolveActiveSkill(skillStateRef.current);
-          void runSkill(liveSkill, session.selectionRange);
-        }),
-      ];
+      return [buildSelectionStreamingBlock(session, t, cancelSession, retrySession)];
     }
     return session.patches.map((patch) =>
       buildPatchInlineBlock(
@@ -525,12 +551,14 @@ export function useWritingSkills(options: UseWritingSkillsOptions): WritingSkill
     managerOpen,
     managerTargetId,
     session,
-    diffTransition,
+    diffTransition: transitionStale ? null : (diffTransitionState?.value ?? null),
     previewMarkdown,
     buildInlineBlocks,
     setSkillStateAll: commitSkillState,
     selectSkill,
     openManager: (targetId = null) => {
+      clearTransitionTimer();
+      setDiffTransitionState(null);
       setManagerTargetId(targetId);
       setManagerOpen(true);
     },
@@ -542,6 +570,7 @@ export function useWritingSkills(options: UseWritingSkillsOptions): WritingSkill
     exportSkill,
     importSkillText,
     runSkill,
+    retrySession,
     acceptPatch,
     dismissPatch,
     cancelSession,

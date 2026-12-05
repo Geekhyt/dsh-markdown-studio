@@ -1916,10 +1916,9 @@ console.log('ok - article bundle export writes Markdown and assets');
 {
   const sourceDoc = '# AI 审阅\n\n在当今时代背景下，我们对 `app.ts` 进行了测试。\n\n总而言之，让我们拭目以待！\n';
   await setEditorValue(sourceDoc);
-  assert.equal(
-    container.querySelector('.mdstudio-toolbar .mdstudio-skill-split'),
-    null,
-    'formatting toolbar contains no AI skill button',
+  assert.ok(
+    container.querySelector('.mdstudio-toolbar .mdstudio-skill-toolbar-trigger'),
+    'editor toolbar exposes unified Writing Skills dropdown trigger',
   );
 
   const selectTextareaRange = async (start: number, end: number): Promise<void> => {
@@ -2006,16 +2005,35 @@ console.log('ok - article bundle export writes Markdown and assets');
   await settle(30);
   assert.equal(container.querySelector('.mdstudio-ai-inline-card'), null, 'Escape discards active AI session');
 
-  // Open Skill Manager via floating selection pill caret menu, fork built-in, and save
   await selectTextareaRange(p1Start, p1End);
+  assert.equal(
+    container.querySelector('.mdstudio-skill-split.is-floating .mdstudio-skill-caret-btn'),
+    null,
+    'floating selection pill hides switcher caret when only one skill exists',
+  );
   await act(async () => {
-    query<HTMLButtonElement>('.mdstudio-skill-split.is-floating .mdstudio-skill-caret-btn').click();
+    query<HTMLButtonElement>('.mdstudio-header button[aria-label="更多"]').click();
+  });
+  await settle(40);
+  assert.equal(
+    Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]')).some((el) =>
+      (el.textContent || '').includes('写作 Skill'),
+    ),
+    false,
+    'header More menu contains no redundant Writing Skills manager entry',
+  );
+  await act(async () => {
+    document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  });
+  await settle(30);
+  await act(async () => {
+    query<HTMLButtonElement>('.mdstudio-toolbar .mdstudio-skill-toolbar-trigger').click();
   });
   await settle(40);
   const manageMenuItem = Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]')).find((el) =>
     (el.textContent || '').includes('新建 / 管理自定义 Skill'),
   );
-  assert.ok(manageMenuItem, 'floating split caret menu contains Manage Skills item');
+  assert.ok(manageMenuItem, 'unified toolbar Skill menu exposes the single Manage Skills entry');
   await act(async () => {
     manageMenuItem.click();
   });
@@ -2067,7 +2085,6 @@ console.log('ok - article bundle export writes Markdown and assets');
     'floating split trigger switches to saved default custom skill',
   );
 
-  // Reopen Skill Manager via HeaderBar More (⋯) menu when nothing is selected!
   await selectTextareaRange(0, 0);
   assert.equal(
     container.querySelector('.mdstudio-skill-split.is-floating'),
@@ -2075,17 +2092,17 @@ console.log('ok - article bundle export writes Markdown and assets');
     'floating pill hides when selection collapses',
   );
   await act(async () => {
-    query<HTMLButtonElement>('.mdstudio-header button[aria-label="更多"]').click();
+    query<HTMLButtonElement>('.mdstudio-toolbar .mdstudio-skill-toolbar-trigger').click();
   });
   await settle(40);
   await act(async () => {
     Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]'))
-      .find((el) => (el.textContent || '').includes('写作 Skill 管理'))
+      .find((el) => (el.textContent || '').includes('新建 / 管理自定义 Skill'))
       ?.click();
   });
   await settle(60);
   const reopenedModal = document.querySelector<HTMLElement>('.mdstudio-skill-modal')!;
-  assert.ok(reopenedModal, 'SkillManagerDialog opens from header More menu without selection');
+  assert.ok(reopenedModal, 'SkillManagerDialog opens from unified toolbar Skill menu without selection');
 
   lastDownloadBlob = null;
   await act(async () => {
@@ -2134,6 +2151,377 @@ console.log('ok - article bundle export writes Markdown and assets');
     query('.mdstudio-skill-split.is-floating .mdstudio-skill-run-label').textContent?.includes('导入极简风'),
     'imported SKILL.md becomes active skill on selection pill',
   );
+
+  await selectTextareaRange(0, 0);
+  await act(async () => {
+    query<HTMLButtonElement>('.mdstudio-toolbar .mdstudio-skill-toolbar-trigger').click();
+  });
+  await settle(40);
+  await act(async () => {
+    Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]'))
+      .find((el) => (el.textContent || '').includes('新建 / 管理自定义 Skill'))
+      ?.click();
+  });
+  await settle(60);
+  const cursorModal = document.querySelector<HTMLElement>('.mdstudio-skill-modal')!;
+  assert.ok(cursorModal, 'SkillManagerDialog reopens for empty-selection skill setup');
+  const cursorFileInput = cursorModal.querySelector<HTMLInputElement>('input[type="file"]')!;
+  const cursorSkillFile = new window.File(
+    [
+      '---\nname: draft-section\ntitle: 续写下一节\ndescription: 光标处直出段落\nmetadata:\n  mdstudio-trigger: any\n---\n\n按前文续写一段。',
+    ],
+    'draft-section.SKILL.md',
+    { type: 'text/markdown' },
+  );
+  Object.defineProperty(cursorFileInput, 'files', { configurable: true, value: [cursorSkillFile] });
+  await act(async () => {
+    cursorFileInput.dispatchEvent(new window.Event('change', { bubbles: true }));
+  });
+  await settle(60);
+  const allowEmptyCheckbox = Array.from(cursorModal.querySelectorAll<HTMLLabelElement>('label'))
+    .find((label) => (label.textContent || '').includes('无选区时在光标处生成'))
+    ?.querySelector<HTMLInputElement>('input[type="checkbox"]');
+  assert.ok(allowEmptyCheckbox, 'SkillManagerDialog renders allow-empty-selection checkbox with accessible label');
+  assert.equal(
+    allowEmptyCheckbox.checked,
+    true,
+    'imported metadata.mdstudio-trigger: any checks allow-empty-selection',
+  );
+  await act(async () => {
+    Array.from(cursorModal.querySelectorAll<HTMLButtonElement>('button'))
+      .find((b) => (b.textContent || '').includes('保存 Skill'))
+      ?.click();
+  });
+  await settle(60);
+  lastDownloadBlob = null;
+  await act(async () => {
+    Array.from(cursorModal.querySelectorAll<HTMLButtonElement>('button'))
+      .find((b) => (b.textContent || '').includes('导出 SKILL.md'))
+      ?.click();
+  });
+  await settle(40);
+  assert.ok(lastDownloadBlob, 'exported empty-selection SKILL.md produces a file blob');
+  assert.ok(
+    (await (lastDownloadBlob as Blob).text()).includes('mdstudio-trigger: any'),
+    'exported empty-selection SKILL.md preserves standard metadata.mdstudio-trigger',
+  );
+
+  await act(async () => {
+    allowEmptyCheckbox.click();
+  });
+  await settle(30);
+  assert.equal(allowEmptyCheckbox.checked, false, 'allow-empty-selection checkbox unchecks cleanly');
+  lastDownloadBlob = null;
+  await act(async () => {
+    Array.from(cursorModal.querySelectorAll<HTMLButtonElement>('button'))
+      .find((b) => (b.textContent || '').includes('导出 SKILL.md'))
+      ?.click();
+  });
+  await settle(40);
+  assert.ok(lastDownloadBlob, 'unsaved export produces a file blob');
+  assert.equal(
+    (await (lastDownloadBlob as Blob).text()).includes('mdstudio-trigger'),
+    false,
+    'unsaved checkbox edit is reflected immediately in exported SKILL.md',
+  );
+  await act(async () => {
+    allowEmptyCheckbox.click();
+  });
+  await settle(30);
+  await act(async () => {
+    cursorModal.querySelector<HTMLButtonElement>('.mdstudio-modal-close')?.click();
+  });
+  await settle(40);
+
+  const docWithBlank = sourceDoc + '\n\n';
+  await setEditorValue(docWithBlank);
+  await settle(30);
+  aiMockOutput = '这是光标处自动生成的新段落。';
+  await act(async () => {
+    textarea.focus();
+    textarea.setSelectionRange(docWithBlank.length, docWithBlank.length);
+    textarea.dispatchEvent(
+      new window.KeyboardEvent('keydown', { key: 'j', ctrlKey: true, bubbles: true, cancelable: true }),
+    );
+  });
+  await settle(80);
+  assert.ok(query('.mdstudio-ai-inline-card'), 'Mod+J without selection runs allowEmptySelection skill at cursor');
+  assert.equal(
+    container.querySelector('.mdstudio-ai-fallback-del'),
+    null,
+    'cursor insertion renders no red deletion block',
+  );
+  assert.ok(
+    byText('.mdstudio-ai-inline-btns button', '插入'),
+    'cursor insertion card labels primary action button as 插入',
+  );
+  assert.ok(
+    query('.mdstudio-preview-article').textContent?.includes('这是光标处自动生成的新段落。'),
+    'WeChat preview live-streams cursor-generated content before acceptance',
+  );
+  aiMockOutput = '不应覆盖已有待审卡片';
+  await act(async () => {
+    textarea.dispatchEvent(
+      new window.KeyboardEvent('keydown', { key: 'j', ctrlKey: true, bubbles: true, cancelable: true }),
+    );
+  });
+  await settle(60);
+  assert.ok(
+    query('.mdstudio-ai-inline-card').textContent?.includes('这是光标处自动生成的新段落。'),
+    'Mod+J during active ready review card does not clobber the pending suggestion',
+  );
+  await act(async () => {
+    textarea.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+  });
+  await settle(40);
+  assert.equal(container.querySelector('.mdstudio-ai-inline-card'), null, 'Tab inserts cursor generation');
+  assert.ok(editorValue().includes('这是光标处自动生成的新段落。'), 'Tab commits generated prose at cursor');
+  await act(async () => {
+    textarea.dispatchEvent(
+      new window.KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true }),
+    );
+  });
+  await settle(40);
+  assert.ok(!editorValue().includes('这是光标处自动生成的新段落。'), 'single Undo reverts cursor AI insertion');
+
+  aiMockOutput = '   ';
+  const titleEl = query<HTMLInputElement>('.mdstudio-title-input');
+  await act(async () => {
+    textarea.focus();
+    textarea.setSelectionRange(docWithBlank.length, docWithBlank.length);
+    textarea.dispatchEvent(
+      new window.KeyboardEvent('keydown', { key: 'j', ctrlKey: true, bubbles: true, cancelable: true }),
+    );
+    titleEl.focus();
+  });
+  await settle(80);
+  assert.ok(
+    (container.querySelector('.mdstudio-toast')?.textContent || '').includes('未返回可插入内容'),
+    'empty cursor generation shows cursor-specific feedback instead of noChangesNeeded',
+  );
+  assert.equal(document.activeElement, titleEl, 'async empty AI completion never steals focus from title input');
+
+  aiMockOutput = { code: 'AI_UPSTREAM', message: 'mock upstream failure' };
+  await selectTextareaRange(p1Start, p1End);
+  await act(async () => {
+    textarea.dispatchEvent(
+      new window.KeyboardEvent('keydown', { key: 'j', ctrlKey: true, bubbles: true, cancelable: true }),
+    );
+  });
+  await settle(80);
+  assert.ok(query('.mdstudio-ai-banner'), 'error banner mounts on failed AI stream');
+  aiMockOutput = '新光标处追加段。';
+  await selectTextareaRange(docWithBlank.length, docWithBlank.length);
+  await act(async () => {
+    textarea.dispatchEvent(
+      new window.KeyboardEvent('keydown', { key: 'j', ctrlKey: true, bubbles: true, cancelable: true }),
+    );
+  });
+  await settle(80);
+  assert.ok(
+    byText('.mdstudio-ai-inline-btns button', '插入'),
+    'new cursor run targets new collapsed caret, not old errorRange',
+  );
+  await act(async () => {
+    byText('.mdstudio-ai-inline-btns button', '拒绝').click();
+  });
+  await settle(40);
+  assert.equal(
+    container.querySelector('.mdstudio-ai-inline-card'),
+    null,
+    'clicking 拒绝 dismisses cursor generation cleanly',
+  );
+  assert.equal(editorValue(), docWithBlank, 'rejecting cursor generation leaves document untouched');
+
+  await selectTextareaRange(p1Start, p1End);
+  await act(async () => {
+    query<HTMLButtonElement>('.mdstudio-skill-split.is-floating .mdstudio-skill-caret-btn').click();
+  });
+  await settle(40);
+  assert.equal(
+    Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]')).some((el) =>
+      (el.textContent || '').includes('新建 / 管理'),
+    ),
+    false,
+    'floating selection pill dropdown omits New / Manage entry and lists only skills',
+  );
+  await act(async () => {
+    Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]'))
+      .find((el) => (el.textContent || '').includes('去 AI 味'))
+      ?.click();
+  });
+  await settle(60);
+  await act(async () => {
+    textarea.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  });
+  await settle(280);
+
+  const slashDoc = sourceDoc + '\n\n/';
+  await setEditorValue(slashDoc);
+  await settle(40);
+  assert.ok(query('.mdstudio-slash'), 'slash menu opens for Markdown syntax shortcuts');
+  assert.equal(
+    Array.from(container.querySelectorAll('.mdstudio-slash-item')).some((el) => {
+      const txt = el.textContent || '';
+      return txt.includes('续写下一节') || txt.includes('去 AI 味');
+    }),
+    false,
+    'slash menu stays strictly Markdown syntax shortcuts without AI skills',
+  );
+  await act(async () => {
+    textarea.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  });
+  await settle(30);
+
+  const toolbarDoc = sourceDoc + '\n\n';
+  await setEditorValue(toolbarDoc);
+  await selectTextareaRange(toolbarDoc.length, toolbarDoc.length);
+  await act(async () => {
+    query<HTMLButtonElement>('.mdstudio-toolbar .mdstudio-skill-toolbar-trigger').click();
+  });
+  await settle(40);
+  const toolbarItems = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'));
+  const cursorMenuItem = toolbarItems.find((el) => (el.textContent || '').includes('续写下一节'));
+  const builtinMenuItem = toolbarItems.find((el) => (el.textContent || '').includes('去 AI 味'));
+  assert.ok(
+    cursorMenuItem && !cursorMenuItem.disabled,
+    'toolbar Skill menu enables cursor-ready skill without selection',
+  );
+  assert.ok(
+    builtinMenuItem && builtinMenuItem.disabled,
+    'toolbar Skill menu disables selection-only skill without selection',
+  );
+  assert.equal(
+    builtinMenuItem!.classList.contains('is-active'),
+    false,
+    'disabled selection-only skill never renders active highlight in FallbackMenu',
+  );
+  assert.equal(
+    builtinMenuItem!.getAttribute('aria-current'),
+    null,
+    'disabled selection-only skill does not expose aria-current',
+  );
+  aiMockOutput = '通过工具栏 Skill 菜单直出的第二段正文。';
+  await act(async () => {
+    cursorMenuItem!.click();
+  });
+  await settle(80);
+  const insertCard = query('.mdstudio-ai-inline-card.is-insert');
+  assert.ok(insertCard, 'toolbar Skill menu opens fallback insert-mode inline card');
+  assert.equal(
+    insertCard.getAttribute('aria-label'),
+    'AI 生成建议',
+    'fallback insert card exposes accessible region label',
+  );
+  assert.equal(
+    document.activeElement,
+    textarea,
+    'triggering a skill from ToolbarSkillMenu returns focus to editor so Tab works immediately',
+  );
+  const lastStreamCall = [...bridgeCalls].reverse().find((call) => call.body.action === 'ai.stream');
+  assert.ok(
+    String(lastStreamCall?.body.prompt || '').includes('<cursor_position>') &&
+      !String(lastStreamCall?.body.prompt || '').includes('<target_text>'),
+    'cursor-mode AI stream sends cursor_position prompt rather than target_text rewrite prompt',
+  );
+  await act(async () => {
+    byText('.mdstudio-ai-inline-btns button', '插入').click();
+  });
+  await settle(40);
+  assert.ok(
+    editorValue().includes('通过工具栏 Skill 菜单直出的第二段正文。'),
+    'clicking 插入 commits toolbar-triggered cursor generation',
+  );
+  const afterToolbarDoc = editorValue() + '\n\n';
+  await setEditorValue(afterToolbarDoc);
+  aiMockOutput = '联动 Mod+J 直接续写的第三段。';
+  await act(async () => {
+    textarea.focus();
+    textarea.setSelectionRange(afterToolbarDoc.length, afterToolbarDoc.length);
+    textarea.dispatchEvent(
+      new window.KeyboardEvent('keydown', { key: 'j', ctrlKey: true, bubbles: true, cancelable: true }),
+    );
+  });
+  await settle(80);
+  assert.ok(
+    query('.mdstudio-ai-inline-card').textContent?.includes('联动 Mod+J 直接续写的第三段。'),
+    'picking a cursor skill from the unified toolbar menu links Mod+J immediately',
+  );
+  await act(async () => {
+    textarea.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  });
+  await settle(40);
+
+  const freshDoc = editorValue();
+  const selPos = freshDoc.indexOf(p1Text);
+  await selectTextareaRange(selPos, selPos + p1Text.length);
+  assert.ok(query('.mdstudio-skill-split.is-floating'), 'floating pill mounts on selection');
+  await act(async () => {
+    query<HTMLButtonElement>('.mdstudio-toolbar .mdstudio-skill-toolbar-trigger').click();
+  });
+  await settle(40);
+  assert.equal(
+    container.querySelector('.mdstudio-skill-split.is-floating'),
+    null,
+    'opening toolbar Skill menu dismisses floating selection pill to prevent dual overlays',
+  );
+  const builtinWithSel = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')).find((el) =>
+    (el.textContent || '').includes('去 AI 味'),
+  );
+  assert.ok(
+    builtinWithSel && !builtinWithSel.disabled,
+    'toolbar Skill menu enables selection-only skill when text is selected',
+  );
+  await act(async () => {
+    document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  });
+  await settle(30);
+
+  await act(async () => {
+    query<HTMLButtonElement>('.mdstudio-toolbar .mdstudio-skill-toolbar-trigger').click();
+  });
+  await settle(40);
+  await act(async () => {
+    Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]'))
+      .find((el) => (el.textContent || '').includes('新建 / 管理自定义 Skill'))
+      ?.click();
+  });
+  await settle(60);
+  const pasteModal = document.querySelector<HTMLElement>('.mdstudio-skill-modal')!;
+  await act(async () => {
+    Array.from(pasteModal.querySelectorAll<HTMLButtonElement>('button'))
+      .find((b) => (b.textContent || '').trim() === '新建')
+      ?.click();
+  });
+  await settle(40);
+  const pasteEditor = pasteModal.querySelector<HTMLTextAreaElement>('.mdstudio-skill-textarea')!;
+  const setPasteVal = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')?.set;
+  await act(async () => {
+    setPasteVal?.call(
+      pasteEditor,
+      '---\nname: pasted-cursor\nmetadata:\n  mdstudio-trigger: any\n---\n\n按光标直接续写一段。',
+    );
+    pasteEditor.dispatchEvent(new window.Event('input', { bubbles: true }));
+  });
+  await settle(30);
+  await act(async () => {
+    Array.from(pasteModal.querySelectorAll<HTMLButtonElement>('button'))
+      .find((b) => (b.textContent || '').includes('保存 Skill'))
+      ?.click();
+  });
+  await settle(60);
+  const pastedCheckbox = Array.from(pasteModal.querySelectorAll<HTMLLabelElement>('label'))
+    .find((label) => (label.textContent || '').includes('无选区时在光标处生成'))
+    ?.querySelector<HTMLInputElement>('input[type="checkbox"]');
+  assert.equal(
+    pastedCheckbox?.checked,
+    true,
+    'pasting raw SKILL.md frontmatter with metadata.mdstudio-trigger: any enables cursor mode on save',
+  );
+  await act(async () => {
+    pasteModal.querySelector<HTMLButtonElement>('.mdstudio-modal-close')?.click();
+  });
+  await settle(40);
 }
 console.log('ok - AI writing skills selection-only rewrite and local custom Skill Manager work');
 
@@ -3513,11 +3901,11 @@ console.log('ok - English locale boots with English sample article and zero Chin
     await settle(20);
 
     await act(async () => {
-      comboContainer.querySelector<HTMLButtonElement>('.mdstudio-header-actions button[aria-haspopup="menu"]')?.click();
+      comboContainer.querySelector<HTMLButtonElement>('.mdstudio-toolbar .mdstudio-skill-toolbar-trigger')?.click();
     });
     await settle(20);
     const skillsMenuBtn = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')).find((el) =>
-      (el.textContent || '').includes('写作 Skill'),
+      (el.textContent || '').includes('新建 / 管理自定义 Skill'),
     );
     await act(async () => {
       skillsMenuBtn?.click();

@@ -430,6 +430,34 @@ const mutations: Mutation[] = [
     replace: 'autosaveArmedFor: null,',
     test: 'test/formal-models.test.ts',
   },
+  {
+    name: 'enforce allowEmptySelection guard before cursor-mode writing skill execution',
+    file: 'src/domain/writing-skills.ts',
+    find: 'if (!skill.allowEmptySelection) return null;',
+    replace: 'if (false && !skill.allowEmptySelection) return null;',
+    test: 'test/writing-skills.test.ts',
+  },
+  {
+    name: 'ignore nested metadata child keys when parsing SKILL.md mdstudio-trigger',
+    file: 'src/domain/writing-skills.ts',
+    find: 'if (indent !== state.childIndent) return;',
+    replace: 'if (false && indent !== state.childIndent) return;',
+    test: 'test/writing-skills.test.ts',
+  },
+  {
+    name: 'block Mod+J re-trigger while an AI writing skill review session is streaming or ready',
+    file: 'src/application/use-writing-skills.ts',
+    find: 'if (isSkillSessionBusy(sessionRef.current?.status)) return;',
+    replace: 'if (false && isSkillSessionBusy(sessionRef.current?.status)) return;',
+    test: 'test/app-dom.test.ts',
+  },
+  {
+    name: 'suppress active highlight on disabled items in FallbackMenu',
+    file: 'src/ui/dsh-primitives.ts',
+    find: 'const active = !item.disabled && isMenuEntrySelected(props, item.id);',
+    replace: 'const active = isMenuEntrySelected(props, item.id);',
+    test: 'test/dsh-primitives.test.ts',
+  },
 ];
 
 let activeRestore: { file: string; original: string } | null = null;

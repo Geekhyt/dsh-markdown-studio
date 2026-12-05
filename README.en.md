@@ -6,7 +6,7 @@
 
 **Write clean Markdown. Copy publication-grade WeChat Official Account layouts in one click.**
 
-`dsh-markdown-studio` (Markdown Studio) is a local-first Markdown writing and WeChat Official Account typesetting studio built natively for DeepSeek Harness. Write standard Markdown on the left, preview mobile and desktop layouts in real time on the right across 8 original themes or your own named CSS themes, optionally polish selected passages with custom Writing Skills and inline red/green diff review, and copy ready-to-paste rich HTML for WeChat Official Accounts in one click. Every draft, image, and custom theme stays on your machine — **no sign-in, zero telemetry, zero cloud lock-in** (only passages you explicitly submit to a Writing Skill are processed by your configured host model).
+`dsh-markdown-studio` (Markdown Studio) is a local-first Markdown writing and WeChat Official Account typesetting studio built natively for DeepSeek Harness. Write standard Markdown on the left, preview mobile and desktop layouts in real time on the right across 8 original themes or your own named CSS themes, optionally polish selected passages or draft at the cursor with custom Writing Skills and inline review cards, and copy ready-to-paste rich HTML for WeChat Official Accounts in one click. Every draft, image, and custom theme stays on your machine — **no sign-in, zero telemetry, zero cloud lock-in** (only passages or cursor context you explicitly submit to a Writing Skill are processed by your configured host model).
 
 ## Quick start
 
@@ -89,11 +89,13 @@ The studio automatically follows DeepSeek Harness light and dark themes. In dark
 
 ![Dark mode workspace and WeChat dark preview simulation](assets/screenshots/dark-mode-preview.png)
 
-### Custom Writing Skills with inline red/green diff
+### Custom Writing Skills: inline red/green diff and empty-selection cursor drafting
 
-Create or import standard `SKILL.md` Writing Skills from **More → Writing Skills** for your own house style, tightening, or headline polish (an open-source `Humanize` / `去 AI 味` preset is also included out of the box). Select any passage and press `⌘/Ctrl + J` or click the floating pill: edits stream from your configured host model into a word-level red/green inline diff (`Tab` to accept, `Esc` to reject) without affecting copied output until accepted.
+Create, import, or export standard `SKILL.md` Writing Skills from the single unified editor toolbar **Skills** menu (**New / Manage custom skills…**) for your own house style, tightening, headline polish, or empty-selection cursor drafting (`metadata.mdstudio-trigger: any`, with an open-source `Humanize` / `去 AI 味` preset included out of the box). Without a selection, **Skills** groups cursor-ready skills separately from disabled selection-only skills; with a selection, every skill unlocks alongside the streamlined floating pill. Suggestions stream from your configured host model into a red/green diff card or a full-radius green cursor-insert card (`Tab` to accept or insert, `Esc` to reject) without affecting copied output until accepted, while `/` remains strictly pure Markdown block shortcuts.
 
 ![Inline red and green AI diff review inside the editor](assets/screenshots/ai-writing-skill-diff.png)
+
+![Empty-selection cursor drafting green insert card with live WeChat preview](assets/screenshots/ai-cursor-draft-skill.png)
 
 ### Distraction-free immersive writing
 
@@ -109,7 +111,7 @@ Manage multiple drafts and a recycle bin with keyword-highlighted title and exce
 
 ## Why `dsh-markdown-studio`
 
-- **Zero host patches, fast startup**: Built on official DeepSeek Harness plugin APIs with a `2.3 KiB` gzipped core shell; the editor, math, and diagram engines load only when needed so everyday chats pay zero overhead.
+- **Zero host patches, fast startup**: Built on official DeepSeek Harness plugin APIs with a `2.7 KiB` gzipped core shell; the editor, dark-mode, math, and diagram engines load only when needed so everyday chats pay zero overhead.
 - **What you preview is what pastes into WeChat**: Eight high-contrast editorial themes compile cleanly into self-contained inline styles, collect external links into bottom references, preserve code indentation, and keep dark preview isolated from light clipboard output.
 - **100% local-first, your data stays yours**: Drafts, recycle bin entries, custom themes, and deduplicated local images remain on your machine. Unused images are cleaned up automatically on permanent deletion, linked files warn before overwriting external edits, and full `.zip` backups keep everything portable (see [storage and archive formats](./docs/schema.md)).
 
@@ -120,7 +122,7 @@ Manage multiple drafts and a recycle bin with keyword-highlighted title and exce
 | **8 editorial themes** | `Classic`, `Gallery`, `Insight`, `Botanical`, `Noir Gold`, `Anthology`, `Briefing`, `Poster` | Full-spectrum presets spanning crisp blue, museum stone, violet explainer, warm oat stationery, obsidian gold, celadon bookleaf, crimson executive brief, and bold yellow poster, plus named custom CSS themes |
 | **Code highlighting** | `Follow theme` (8 custom per-theme surfaces) + `GitHub Light/Dark`, `One Dark`, `Dracula`, `Nord`, `Solarized Light/Dark`, `Monokai` | Code blocks adapt live to each theme or switch to dedicated editor palettes, with full custom CSS override support |
 | **Extended syntax** | `:::lead`, `:::tldr`, `:::pull`, `:::meta`, `:::sign`, auto figure captions, GFM tables, task lists, footnotes, `==highlight==`, `++underline++`, 5 callout types, `:::scroll` / `:::scroll-x`, TeX math (`$...$` / `$$...$$` and `\(...\)` / `\[...\]`), Mermaid | One-click insertion via the Format menu, `/` slash palette, and shortcuts (**Settings → Help** reference), with full English and Chinese UI & sample articles; raw HTML is escaped by default and diagrams render in an isolated sandbox |
-| **Custom Writing Skills** | Create, import, and export standard `SKILL.md` skills (ships with open-source `Humanize` / `去 AI 味` preset) | Selection-triggered floating pill (`⌘/Ctrl + J`), word-level red/green inline diff, and Markdown syntax preservation guards |
+| **Custom Writing Skills** | Unified toolbar **Skills** menu to create, import, and export standard `SKILL.md` skills (`metadata.mdstudio-trigger: any` cursor drafting + open-source `Humanize` / `去 AI 味` preset) | Selection floating pill & `⌘/Ctrl + J` word-level red/green inline diff, empty-selection green cursor insert card (`Tab` to accept/insert), single-step Undo, and Markdown syntax guards |
 | **Import and export** | One-click WeChat rich HTML / plain text copy, `.md`, standalone `.html`, single-article `.zip`, full-library `.zip` archive, local folder sync | Automatically adapts file export across desktop and browser environments with conflict-aware merge and bundled local assets |
 
 ## Documentation and license

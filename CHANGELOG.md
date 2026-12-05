@@ -2,6 +2,30 @@
 
 All notable changes to `dsh-markdown-studio` are documented in this file.
 
+## [0.1.25] - 2026-12-05
+
+### Added
+- **Unified Toolbar Writing Skills & Empty-Selection Cursor Drafting (`src/domain/writing-skills.ts`, `src/application/use-writing-skills.ts`, `src/ui/skill-controls.ts`, `src/ui/skill-manager-dialog.ts`, `src/ui/editor-pane.ts`)**:
+  - Added a unified **Skill ▾** (`Skills ▾`) dropdown in the editor toolbar right next to Outline, serving as the single home for running Writing Skills and opening **New / Manage custom skills…**.
+  - Without a text selection, the menu groups cursor-ready skills (`光标处生成` / `Draft at cursor`, enabled and synced with `⌘/Ctrl + J`) separately from selection-only skills (`选中文本后可用` / `Select text to run`, disabled and muted). Selecting text unlocks every skill automatically.
+  - Added opt-in **Draft at cursor when no selection** (`allowEmptySelection`, persisted in standard `SKILL.md` frontmatter as `metadata.mdstudio-trigger: any`) with context-aware `buildCursorSkillPrompt()`, full-radius green cursor-insert cards (`拒绝 / 插入`, zero red deletion bands, zero empty deletion ghosts), global `Tab` accept without clicking back into the editor, and live unsaved-form `SKILL.md` export.
+
+### Changed
+- **Entry Point Consolidation & Responsive Toolbar Adaptation (`src/ui/header-bar.ts`, `src/ui/skill-controls.ts`, `src/ui/styles.ts`, `src/application/use-slash-menu.ts`)**:
+  - Removed redundant Writing Skill Manager entries from the Header **More (`···`)** menu and the floating selection pill so all creation/management stays in the editor toolbar **Skill ▾** menu.
+  - Streamlined the floating selection pill: when only 1 skill exists, it renders as a single rounded action pill with zero dropdown caret; when 2+ skills exist, the caret exposes a lightweight skill switcher only (zero management entries).
+  - Kept `/` strictly pure Markdown block syntax shortcuts (zero AI Skill clutter) and added `.mdstudio-editor-pane` CSS container queries (`<= 476px` collapses the `Skill` text label to an icon+caret trigger; `<= 410px` tightens toolbar padding) ensuring `0 px` overflow across split and docked-settings widths in both Chinese and English locales.
+  - Updated `README.md`, `README.en.md`, `docs/DETAIL.md`, `docs/DETAIL.zh.md`, `docs/DEVELOPMENT*.md`, `locale/*.json`, and `assets/screenshots/` (`hero-studio-split.png`, `ai-writing-skill-diff.png`, and new `ai-cursor-draft-skill.png`).
+
+### Fixed
+- **Slash Menu Keyboard Scrolling (`src/application/use-slash-menu.ts`)**: Fixed `scrollActiveSlashItem()` to scroll `.mdstudio-slash` directly via bounding-rect delta rather than `.mdstudio-slash-list` (which had no overflow constraint), restoring smooth `ArrowDown` / `ArrowUp` keyboard browsing.
+- **Accept-Transition Caret Teleport Race (`src/application/use-writing-skills.ts`, `src/ui/codemirror-core.ts`)**: Merged `expectedMarkdown` into an immutable `diffTransitionState` state tuple and deduplicated accept caret moves by transition `seq` in `codemirror-core.ts`, fixing a React 18 `SyncLane` vs `DefaultLane` race where typing `Enter + Enter + /` within the 640 ms post-`Tab` settle window jumped the caret back to the accepted line.
+- **Focus Return & Non-Hijack Guard (`src/app.ts`)**: Added synchronous + microtask `focusEditorForSkill()` with a strict `canReturnFocusToEditor()` allowlist so triggering a skill from the toolbar returns focus immediately for global `Tab` accept while never stealing focus from Title, SearchBar, SettingsDrawer, or host inputs during streaming or cancellation.
+- **YAML Frontmatter, Disabled Menu Highlight & Busy Guards (`src/domain/writing-skills.ts`, `src/ui/dsh-primitives.ts`, `src/application/use-writing-skills.ts`)**: Hardened YAML `metadata` parsing for quoted commas, `#` inside strings, apostrophes before comments, nested flow maps, and block scalars; suppressed `.is-active` / `aria-current` on disabled `FallbackMenu` items; unified `isSkillSessionBusy()` across UI and `Mod+J`; removed stale `errorRange` reuse; added dedicated `ai.emptyGeneration` feedback.
+
+### Verification
+- All release gates passed locally: `format` / `lint` / `typecheck` (174 files, 0 errors, 0 warnings), `check:host-api` (6 platform modules, 13 primitives, 11 seams), `licenses:check` (81 packages), `verify:models` (1,492 Overlay + 57,984 FileSession states, zero truncation), `mutation` (`63/63` killed), `quality` (`94.57%` statements / `89.28%` branches / `96.06%` functions; `2,731` AST functions `<= CRAP 30`; 6/6 raw+gzip budgets with `dist/client.js` `6.1 / 2.7 KiB` and `dist/client.studio.js` `1068.2 / 322.8 KiB`), `test:browser`, `test:dsh`, `npm pack --dry-run` (21 files), and a 13-stage live DeepSeek Harness (`0.2.2-rc.5`) + real `DeepSeek-V4.1-Flash` verification across Chinese light/dark and English hosts.
+
 ## [0.1.24] - 2026-12-02
 
 ### Fixed

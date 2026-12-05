@@ -15,13 +15,28 @@ export interface SkillSplitTriggerProps {
   modKey: string;
   skills: readonly WritingSkill[];
   activeSkill: WritingSkill;
-  busy: boolean;
   style?: ReactNamespace.CSSProperties;
   onRun: (skill?: WritingSkill) => void;
-  onOpenManager: () => void;
 }
 
 const MANAGE_MENU_ID = '__manage_skills__';
+
+function toSkillMenuItem(
+  React: typeof ReactNamespace,
+  icons: UiKit,
+  skill: WritingSkill,
+  activeSkillId: string,
+  modKey: string,
+  disabled: boolean,
+): DshMenuEntry {
+  return {
+    id: skill.id,
+    label: skill.name,
+    disabled,
+    icon: React.createElement(icons.Icon, { name: 'sparkles', size: 14 }),
+    shortcut: !disabled && skill.id === activeSkillId ? toMenuShortcut([modKey, 'J']) : undefined,
+  };
+}
 
 function buildSkillMenuItems(
   React: typeof ReactNamespace,
@@ -30,24 +45,164 @@ function buildSkillMenuItems(
   skills: readonly WritingSkill[],
   activeSkillId: string,
   modKey: string,
+  hasSelection: boolean,
+  includeManage: boolean,
 ): DshMenuEntry[] {
   const h = React.createElement;
   const items: DshMenuEntry[] = [];
-  for (const skill of skills) {
+  if (hasSelection) {
+    for (const skill of skills) items.push(toSkillMenuItem(React, icons, skill, activeSkillId, modKey, false));
+  } else {
+    const cursorReady = skills.filter((item) => Boolean(item.allowEmptySelection));
+    const selectionOnly = skills.filter((item) => !item.allowEmptySelection);
+    if (cursorReady.length) {
+      items.push({ type: 'label', id: 'grp-skill-cursor', text: t('ai.cursorGroup') });
+      for (const skill of cursorReady) items.push(toSkillMenuItem(React, icons, skill, activeSkillId, modKey, false));
+    }
+    if (selectionOnly.length) {
+      if (cursorReady.length) items.push({ type: 'separator', id: 'sep-skill-groups' });
+      items.push({ type: 'label', id: 'grp-skill-selection', text: t('ai.selectionGroup') });
+      for (const skill of selectionOnly) items.push(toSkillMenuItem(React, icons, skill, activeSkillId, modKey, true));
+    }
+  }
+  if (includeManage) {
+    items.push({ type: 'separator', id: 'sep-skills-manage' });
     items.push({
-      id: skill.id,
-      label: skill.name,
-      icon: h(icons.Icon, { name: 'sparkles', size: 14 }),
-      shortcut: skill.id === activeSkillId ? toMenuShortcut([modKey, 'J']) : undefined,
+      id: MANAGE_MENU_ID,
+      label: t('ai.manageSkills'),
+      icon: h(icons.Icon, { name: 'filePlus', size: 14 }),
     });
   }
-  items.push({ type: 'separator', id: 'sep-skills-manage' });
-  items.push({
-    id: MANAGE_MENU_ID,
-    label: t('ai.manageSkills'),
-    icon: h(icons.Icon, { name: 'filePlus', size: 14 }),
-  });
   return items;
+}
+
+interface SkillDropdownConfig {
+  React: typeof ReactNamespace;
+  t: (key: string) => string;
+  icons: UiKit;
+  modKey: string;
+  skills: readonly WritingSkill[];
+  activeSkill: WritingSkill;
+  open: boolean;
+  hasSelection: boolean;
+  className: string;
+  anchor: ReactNamespace.ReactElement;
+  onClose: () => void;
+  onRun: (skill?: WritingSkill) => void;
+  onOpenManager?: () => void;
+}
+
+function renderSkillMenu(cfg: SkillDropdownConfig): ReactNode {
+  const h = cfg.React.createElement;
+  const items = cfg.open
+    ? buildSkillMenuItems(
+        cfg.React,
+        cfg.icons,
+        cfg.t,
+        cfg.skills,
+        cfg.activeSkill.id,
+        cfg.modKey,
+        cfg.hasSelection,
+        Boolean(cfg.onOpenManager),
+      )
+    : [];
+  const activeSelectable = cfg.hasSelection || Boolean(cfg.activeSkill.allowEmptySelection);
+  return h(cfg.icons.Menu, {
+    open: cfg.open,
+    align: 'start',
+    side: 'bottom',
+    portal: true,
+    autoFocus: true,
+    selection: 'check',
+    selectedIds: activeSelectable ? [cfg.activeSkill.id] : [],
+    className: cfg.className,
+    listClassName: 'mdstudio-skill-menu-list',
+    ariaLabel: cfg.t(cfg.onOpenManager ? 'ai.switchSkill' : 'ai.switchSkillOnly'),
+    items,
+    onSelect: function (id: string) {
+      cfg.onClose();
+      if (id === MANAGE_MENU_ID) {
+        cfg.onOpenManager?.();
+        return;
+      }
+      const chosen = cfg.skills.find((item) => item.id === id);
+      if (chosen) cfg.onRun(chosen);
+    },
+    onClose: cfg.onClose,
+    anchor: cfg.anchor,
+  });
+}
+
+export interface ToolbarSkillMenuProps {
+  React: typeof ReactNamespace;
+  t: (key: string) => string;
+  ui: UiKit;
+  modKey: string;
+  skills: readonly WritingSkill[];
+  activeSkill: WritingSkill;
+  busy: boolean;
+  hasSelection: () => boolean;
+  onRun: (skill?: WritingSkill) => void;
+  onOpenManager: () => void;
+  onOpen?: () => void;
+}
+
+export function ToolbarSkillMenu(props: ToolbarSkillMenuProps): ReactNode {
+  const h = props.React.createElement;
+  const t = props.t;
+  const icons = props.ui;
+  const [menuState, setMenuState] = props.React.useState<{ hasSelection: boolean } | null>(null);
+  if (props.busy && menuState !== null) setMenuState(null);
+  const isOpen = menuState !== null && !props.busy;
+
+  return renderSkillMenu({
+    React: props.React,
+    t,
+    icons,
+    modKey: props.modKey,
+    skills: props.skills,
+    activeSkill: props.activeSkill,
+    open: isOpen,
+    hasSelection: Boolean(menuState?.hasSelection),
+    className: 'mdstudio-skill-toolbar-wrap',
+    onClose: function () {
+      setMenuState(null);
+    },
+    onRun: props.onRun,
+    onOpenManager: props.onOpenManager,
+    anchor: h(icons.Tooltip, {
+      label: t('ai.switchSkill'),
+      side: 'bottom',
+      disabled: isOpen || props.busy,
+      children: h(
+        'button',
+        {
+          type: 'button',
+          className: 'mdstudio-tool mdstudio-skill-toolbar-trigger' + (isOpen ? ' is-active' : ''),
+          disabled: props.busy,
+          title: t('ai.switchSkill'),
+          'aria-label': t('ai.switchSkill'),
+          'aria-haspopup': 'menu',
+          'aria-expanded': isOpen,
+          onClick: function () {
+            if (!isOpen) {
+              props.onOpen?.();
+              setMenuState({ hasSelection: props.hasSelection() });
+            } else {
+              setMenuState(null);
+            }
+          },
+        },
+        h(icons.Icon, { name: 'sparkles', size: 14 }),
+        h('span', { className: 'mdstudio-tool-text mdstudio-skill-toolbar-label' }, t('toolbar.skills')),
+        h(
+          'span',
+          { className: 'mdstudio-heading-caret', 'aria-hidden': 'true' },
+          h(icons.Icon, { name: 'chevronDown', size: 12 }),
+        ),
+      ),
+    }),
+  });
 }
 
 export function SkillSplitTrigger(props: SkillSplitTriggerProps): ReactNode {
@@ -55,25 +210,13 @@ export function SkillSplitTrigger(props: SkillSplitTriggerProps): ReactNode {
   const t = props.t;
   const icons = props.ui;
   const [open, setOpen] = props.React.useState(false);
-  const items = buildSkillMenuItems(props.React, icons, t, props.skills, props.activeSkill.id, props.modKey);
   const runHint = props.activeSkill.name + ' · ' + props.modKey + 'J';
-
-  function handleSelect(id: string): void {
-    setOpen(false);
-    if (id === MANAGE_MENU_ID) {
-      props.onOpenManager();
-      return;
-    }
-    const chosen = props.skills.find((item) => item.id === id);
-    if (chosen) props.onRun(chosen);
-  }
 
   const runBtn = h(
     'button',
     {
       type: 'button',
       className: 'mdstudio-tool mdstudio-skill-run-btn',
-      disabled: props.busy,
       'aria-label': runHint,
       onClick: function () {
         props.onRun(props.activeSkill);
@@ -92,7 +235,7 @@ export function SkillSplitTrigger(props: SkillSplitTriggerProps): ReactNode {
     {
       type: 'button',
       className: 'mdstudio-tool mdstudio-skill-caret-btn' + (open ? ' is-active' : ''),
-      'aria-label': t('ai.switchSkill'),
+      'aria-label': t('ai.switchSkillOnly'),
       'aria-haspopup': 'menu',
       'aria-expanded': open,
       onClick: function () {
@@ -106,10 +249,13 @@ export function SkillSplitTrigger(props: SkillSplitTriggerProps): ReactNode {
     ),
   );
 
+  const hasMultipleSkills = props.skills.length > 1;
+  if (!hasMultipleSkills && open) setOpen(false);
+
   return h(
     'div',
     {
-      className: 'mdstudio-skill-split is-floating' + (props.busy ? ' is-busy' : ''),
+      className: 'mdstudio-skill-split is-floating',
       style: props.style,
       onMouseDown: function (event: ReactNamespace.MouseEvent<HTMLDivElement>) {
         const target = event.target as Element | null;
@@ -118,24 +264,24 @@ export function SkillSplitTrigger(props: SkillSplitTriggerProps): ReactNode {
       },
     },
     runBtn,
-    h(icons.Menu, {
-      open,
-      align: 'start',
-      side: 'bottom',
-      portal: true,
-      autoFocus: true,
-      selection: 'check',
-      selectedIds: [props.activeSkill.id],
-      className: 'mdstudio-skill-menu-anchor',
-      listClassName: 'mdstudio-skill-menu-list',
-      ariaLabel: t('ai.switchSkill'),
-      items,
-      onSelect: handleSelect,
-      onClose: function () {
-        setOpen(false);
-      },
-      anchor: caretBtn,
-    }),
+    hasMultipleSkills
+      ? renderSkillMenu({
+          React: props.React,
+          t,
+          icons,
+          modKey: props.modKey,
+          skills: props.skills,
+          activeSkill: props.activeSkill,
+          open,
+          hasSelection: true,
+          className: 'mdstudio-skill-menu-anchor',
+          anchor: caretBtn,
+          onClose: function () {
+            setOpen(false);
+          },
+          onRun: props.onRun,
+        })
+      : null,
   );
 }
 
@@ -173,6 +319,7 @@ function renderFallbackBlocks(
     'div',
     { className: 'mdstudio-ai-fallback-stack' },
     blocks.map(function (item) {
+      const isInsert = item.from === item.to && item.status !== 'error';
       return h(
         'div',
         {
@@ -189,7 +336,11 @@ function renderFallbackBlocks(
           : null,
         h(
           'div',
-          { className: 'mdstudio-ai-inline-card is-' + item.status },
+          {
+            className: 'mdstudio-ai-inline-card is-' + item.status + (isInsert ? ' is-insert' : ''),
+            role: 'region',
+            'aria-label': item.ariaLabel,
+          },
           h(
             'div',
             { className: 'mdstudio-ai-inline-prose' },

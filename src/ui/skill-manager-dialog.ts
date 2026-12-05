@@ -7,6 +7,7 @@ import {
   MAX_SKILL_DESC_CHARS,
   MAX_SKILL_NAME_CHARS,
   nextCustomSkillName,
+  type ParsedSkillMarkdown,
   parseSkillMarkdown,
   type WritingSkill,
 } from '../domain/writing-skills';
@@ -20,9 +21,7 @@ export interface SkillManagerActions {
   onSave: (input: SaveSkillInput) => WritingSkill | null;
   onDelete: (id: string) => void;
   onExport: (skill: WritingSkill) => void;
-  onImportFile: (
-    file: File | null | undefined,
-  ) => Promise<{ name: string; description: string; instructions: string } | null>;
+  onImportFile: (file: File | null | undefined) => Promise<ParsedSkillMarkdown | null>;
 }
 
 export interface SkillManagerDialogProps {
@@ -43,6 +42,7 @@ interface DraftForm {
   description: string;
   instructions: string;
   setAsDefault: boolean;
+  allowEmptySelection: boolean;
 }
 
 function buildInitialDraft(
@@ -61,6 +61,7 @@ function buildInitialDraft(
       description: found.description,
       instructions: found.instructions,
       setAsDefault: found.id === activeSkillId,
+      allowEmptySelection: Boolean(found.allowEmptySelection),
     };
   }
   const customs = skills.filter((s) => !s.builtin);
@@ -70,6 +71,7 @@ function buildInitialDraft(
     description: '',
     instructions: exampleBody,
     setAsDefault: true,
+    allowEmptySelection: false,
   };
 }
 
@@ -77,13 +79,22 @@ function normalizePastedDraft(form: DraftForm, defaultName: string): SaveSkillIn
   let name = form.name.trim();
   let description = form.description.trim();
   let instructions = form.instructions.trim();
+  let allowEmptySelection = form.allowEmptySelection;
   if (/^---\r?\n/.test(instructions)) {
     const parsed = parseSkillMarkdown(instructions, name || defaultName);
     if (!name) name = parsed.name;
     if (!description && parsed.description) description = parsed.description;
+    if (parsed.triggerSpecified) allowEmptySelection = parsed.allowEmptySelection;
     instructions = parsed.instructions;
   }
-  return { id: form.selectedId, name, description, instructions, setAsDefault: form.setAsDefault };
+  return {
+    id: form.selectedId,
+    name,
+    description,
+    instructions,
+    setAsDefault: form.setAsDefault,
+    allowEmptySelection,
+  };
 }
 
 function renderInstructionsSurface(
@@ -322,10 +333,11 @@ function SkillManagerDialogContent(props: SkillManagerDialogProps): ReactNode {
       description: item.description,
       instructions: item.instructions,
       setAsDefault: item.id === props.activeSkillId,
+      allowEmptySelection: Boolean(item.allowEmptySelection),
     });
   }
 
-  function startNewDraft(seed?: { name: string; description: string; instructions: string }): void {
+  function startNewDraft(seed?: Partial<ParsedSkillMarkdown>): void {
     const customs = props.skills.filter((s) => !s.builtin);
     setEditorEpoch((value) => value + 1);
     setForm({
@@ -334,6 +346,7 @@ function SkillManagerDialogContent(props: SkillManagerDialogProps): ReactNode {
       description: seed?.description || '',
       instructions: seed?.instructions || t('ai.exampleSkillBody'),
       setAsDefault: true,
+      allowEmptySelection: Boolean(seed?.allowEmptySelection),
     });
   }
 
@@ -348,6 +361,7 @@ function SkillManagerDialogContent(props: SkillManagerDialogProps): ReactNode {
         description: saved.description,
         instructions: saved.instructions,
         setAsDefault: normalized.setAsDefault,
+        allowEmptySelection: Boolean(saved.allowEmptySelection),
       });
     }
   }
@@ -506,13 +520,24 @@ function SkillManagerDialogContent(props: SkillManagerDialogProps): ReactNode {
             'div',
             { className: 'mdstudio-skill-body-head' },
             h('span', { className: 'mdstudio-skill-label' }, t('ai.skillBodyLabel')),
-            h(props.ui.Checkbox, {
-              checked: form.setAsDefault,
-              onChange: function (checked: boolean) {
-                setForm({ ...form, setAsDefault: checked });
-              },
-              label: t('ai.setDefaultCheckbox') + ' (' + props.modKey + 'J)',
-            }),
+            h(
+              'div',
+              { className: 'mdstudio-skill-flags' },
+              h(props.ui.Checkbox, {
+                checked: form.allowEmptySelection,
+                onChange: function (checked: boolean) {
+                  setForm({ ...form, allowEmptySelection: checked });
+                },
+                label: t('ai.allowEmptyCheckbox'),
+              }),
+              h(props.ui.Checkbox, {
+                checked: form.setAsDefault,
+                onChange: function (checked: boolean) {
+                  setForm({ ...form, setAsDefault: checked });
+                },
+                label: t('ai.setDefaultCheckbox') + ' (' + props.modKey + 'J)',
+              }),
+            ),
           )
         : null,
       renderInstructionsSurface(
@@ -554,14 +579,18 @@ function SkillManagerDialogContent(props: SkillManagerDialogProps): ReactNode {
             variant: 'outline',
             size: 'sm',
             onClick: function () {
-              props.actions.onExport(
-                currentSkill || {
-                  id: 'draft',
-                  name: form.name.trim() || t('ai.defaultCustomName'),
-                  description: form.description.trim(),
-                  instructions: form.instructions,
-                },
-              );
+              if (isBuiltin && currentSkill) {
+                props.actions.onExport(currentSkill);
+                return;
+              }
+              const draft = normalizePastedDraft(form, t('ai.defaultCustomName'));
+              props.actions.onExport({
+                id: draft.id || 'draft',
+                name: draft.name || t('ai.defaultCustomName'),
+                description: draft.description,
+                instructions: draft.instructions,
+                ...(draft.allowEmptySelection ? { allowEmptySelection: true } : {}),
+              });
             },
           },
           t('ai.exportSkillBtn'),
