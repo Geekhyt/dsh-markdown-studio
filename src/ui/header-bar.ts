@@ -35,7 +35,6 @@ export interface HeaderBarActions {
   onExportMarkdown: () => void;
   onExportBundle: () => void;
   onImport: () => void;
-  onManageSkills?: () => void;
   onCopyText: () => void;
   onShortcuts: () => void;
   onSample: () => void;
@@ -96,9 +95,6 @@ function buildHeaderMenuEntries(
     { id: 'import', label: t('menu.import'), icon: icon('fileInput', 14) },
     { type: 'separator', id: 'sep-more' },
     { type: 'label', id: 'grp-more', text: t('menu.groupMore') },
-    ...(props.actions.onManageSkills
-      ? [{ id: 'manageSkills', label: t('menu.writingSkills'), icon: icon('sparkles', 14) }]
-      : []),
     { id: 'copyText', label: t('menu.copyText'), icon: icon('copy', 14) },
     { id: 'shortcuts', label: t('menu.shortcuts'), icon: icon('keyboard', 14) },
     { id: 'sample', label: t('menu.sample'), icon: icon('sparkles', 14) },
@@ -129,7 +125,6 @@ function buildHeaderActionsMap(actions: HeaderBarActions): Record<string, () => 
     exportMd: actions.onExportMarkdown,
     exportZip: actions.onExportBundle,
     import: actions.onImport,
-    ...(actions.onManageSkills ? { manageSkills: actions.onManageSkills } : {}),
     copyText: actions.onCopyText,
     shortcuts: actions.onShortcuts,
     sample: actions.onSample,

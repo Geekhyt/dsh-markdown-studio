@@ -271,7 +271,7 @@ body[data-ds-dark-theme] .mdstudio-root, body[data-ds-dark-theme] .mdstudio-moda
 .mdstudio-immersive-exit .mdstudio-icon { width: 14px; height: 14px; }
 .mdstudio-immersive-sep { width: 0.5px; height: 14px; margin: 0 2px; background: var(--mdstudio-ui-border-2); }
 .mdstudio-pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-.mdstudio-editor-pane { order: 1; flex: 1 1 48%; position: relative; background: var(--mdstudio-ui-bg-base); border-right: 0.5px solid var(--mdstudio-ui-border-3); }
+.mdstudio-editor-pane { order: 1; flex: 1 1 48%; position: relative; container-type: inline-size; container-name: mdstudio-editor; background: var(--mdstudio-ui-bg-base); border-right: 0.5px solid var(--mdstudio-ui-border-3); }
 .mdstudio-preview-pane { order: 2; flex: 1 1 52%; background: var(--mdstudio-ui-doc-preview); }
 .mdstudio-pane.is-hidden { display: none; }
 .mdstudio-toolbar { flex: none; display: flex; align-items: center; gap: 1px; height: var(--mdstudio-toolbar-h, 40px); padding: 0 8px; border-bottom: 0.5px solid var(--mdstudio-ui-border-3); overflow-x: auto; scrollbar-width: none; }
@@ -286,8 +286,8 @@ body[data-ds-dark-theme] .mdstudio-root, body[data-ds-dark-theme] .mdstudio-moda
 .mdstudio-file-banner { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 10px; border-bottom: 0.5px solid color-mix(in srgb, var(--mdstudio-ui-warn) 22%, var(--mdstudio-ui-border-3)); background: color-mix(in srgb, var(--mdstudio-ui-warn) 6%, var(--mdstudio-ui-bg-base)); }
 .mdstudio-conflict { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; min-height: 26px; padding: 3px 10px; border: 0.5px solid color-mix(in srgb, var(--mdstudio-ui-warn) 32%, transparent); border-radius: 12px; background: color-mix(in srgb, var(--mdstudio-ui-warn) 10%, transparent); color: var(--mdstudio-ui-warn); font-size: 11.5px; font-weight: 600; line-height: 1.35; text-align: left; cursor: pointer; }
 .mdstudio-conflict:hover { background: color-mix(in srgb, var(--mdstudio-ui-warn) 16%, transparent); }
-.mdstudio-format-wrap { position: relative; flex: none; }
-.mdstudio-format-trigger { gap: 3px; padding: 0 7px; }
+.mdstudio-format-wrap, .mdstudio-skill-toolbar-wrap { position: relative; flex: none; }
+.mdstudio-format-trigger, .mdstudio-skill-toolbar-trigger { gap: 3px; padding: 0 7px; }
 .mdstudio-heading-caret { display: inline-flex; align-items: center; opacity: 0.72; }
 .mdstudio-menu-text-icon { font-family: var(--mdstudio-ui-font-code); font-size: 10px; font-weight: 600; line-height: 1; letter-spacing: -0.03em; }
 .mdstudio-tooltip { position: fixed; z-index: ${Z_LAYERS.tooltip}; transform: translateX(-50%); padding: 5px 9px; border-radius: var(--mdstudio-ui-radius-sm); background: var(--mdstudio-ui-tooltip-bg); color: var(--mdstudio-ui-tooltip-fg); box-shadow: var(--mdstudio-ui-shadow-panel); font-family: var(--mdstudio-ui-font-ui); font-size: 11.5px; font-weight: 500; line-height: 1.35; white-space: nowrap; pointer-events: none; }
@@ -489,7 +489,8 @@ body[data-ds-dark-theme] .mdstudio-switch.is-on .mdstudio-switch-thumb { backgro
 .mdstudio-menu-group, .mdstudio-slash-head, .mdstudio-outline-head { padding: 6px 8px; color: var(--mdstudio-ui-fg-3); font-size: 11px; font-weight: 500; line-height: 15px; }
 .mdstudio-menu-sep { height: 0.5px; margin: 4px 6px; background: var(--mdstudio-ui-border-2); }
 .mdstudio-drop-item { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 34px; margin: 0; padding: 6px 8px; border: 0; border-radius: var(--mdstudio-ui-radius-md); background: transparent; color: var(--mdstudio-ui-fg-1); font: inherit; font-size: 13px; line-height: 20px; text-align: left; cursor: pointer; transition: background-color var(--mdstudio-ui-tr), color var(--mdstudio-ui-tr); }
-.mdstudio-drop-item:hover, .mdstudio-drop-item:focus-visible, .mdstudio-drop-item.is-active, .mdstudio-drop-item.is-checked, .mdstudio-drop-item[aria-selected="true"], .mdstudio-drop-item[aria-current="true"] { background: var(--mdstudio-ui-hover); color: var(--mdstudio-ui-fg-1); }
+.mdstudio-drop-item:disabled { opacity: 0.42; cursor: not-allowed; }
+.mdstudio-drop-item:hover:not(:disabled), .mdstudio-drop-item:focus-visible:not(:disabled), .mdstudio-drop-item.is-active:not(:disabled), .mdstudio-drop-item.is-checked:not(:disabled), .mdstudio-drop-item[aria-selected="true"]:not(:disabled), .mdstudio-drop-item[aria-current="true"]:not(:disabled) { background: var(--mdstudio-ui-hover); color: var(--mdstudio-ui-fg-1); }
 .mdstudio-drop-item:focus-visible { outline: 2px solid var(--mdstudio-ui-brand); outline-offset: -2px; }
 .mdstudio-menu-icon-slot { width: 14px; height: 14px; flex: none; display: inline-flex; align-items: center; justify-content: center; color: var(--mdstudio-ui-fg-2); }
 .mdstudio-menu-icon-slot .mdstudio-icon, .mdstudio-menu-item .mdstudio-icon { width: 14px; height: 14px; color: inherit; flex: none; }
@@ -593,12 +594,10 @@ body[data-ds-dark-theme] .mdstudio-switch.is-on .mdstudio-switch-thumb { backgro
 .mdstudio-toast.is-info .mdstudio-toast-icon { color: var(--mdstudio-ui-toast-info); }
 .mdstudio-copy-holder { position: fixed; top: 0; left: -10000px; width: 1px; height: 1px; overflow: hidden; opacity: 0; pointer-events: none; white-space: pre-wrap; }
 .mdstudio-hidden-input { display: none; }
-.mdstudio-skill-split { display: inline-flex; align-items: center; min-width: 0; flex: 0 1 auto; height: 28px; border: 0; border-radius: var(--mdstudio-ui-radius-sm); background: transparent; }
-.mdstudio-skill-split.is-floating { position: absolute; z-index: ${Z_LAYERS.selectionBubble}; flex: none; height: 32px; padding: 2px; border: 0.5px solid var(--mdstudio-ui-border-2); border-radius: 10px; background: var(--mdstudio-ui-card-bg); box-shadow: var(--mdstudio-ui-shadow-panel); }
-.mdstudio-skill-split.is-busy { opacity: 0.6; }
+.mdstudio-skill-split.is-floating { position: absolute; z-index: ${Z_LAYERS.selectionBubble}; display: inline-flex; align-items: center; min-width: 0; flex: none; height: 32px; padding: 2px; border: 0.5px solid var(--mdstudio-ui-border-2); border-radius: 10px; background: var(--mdstudio-ui-card-bg); box-shadow: var(--mdstudio-ui-shadow-panel); }
 .mdstudio-skill-run-btn { gap: 3px; min-width: 26px; padding: 0 5px 0 6px; border-radius: 8px 4px 4px 8px; flex: 0 1 auto; overflow: hidden; white-space: nowrap; }
+.mdstudio-skill-run-btn:only-child { padding: 0 8px; border-radius: 8px; }
 .mdstudio-skill-run-btn .mdstudio-icon { width: 14px; height: 14px; flex: none; }
-.mdstudio-skill-run-btn:disabled { cursor: wait; }
 .mdstudio-skill-run-label { min-width: 0; max-width: 84px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mdstudio-skill-menu-anchor { display: inline-flex; align-items: center; flex: none; }
 .mdstudio-skill-caret-btn { min-width: 18px; width: 18px; padding: 0; border-radius: 4px 8px 8px 4px; flex: none; }
@@ -644,6 +643,8 @@ body[data-ds-dark-theme] .mdstudio-switch.is-on .mdstudio-switch-thumb { backgro
 [data-ds-dark-theme] .cm-editor .mdstudio-cm-ai-reject-word { animation-name: mdstudio-reject-word-dark; }
 .mdstudio-ai-inline-card { box-sizing: border-box; position: relative; margin: 0 -10px 8px; padding: 4px 10px 8px; border: 0; border-radius: 0 0 6px 6px; background: var(--mdstudio-ui-diff-add-bg); font-family: inherit; white-space: normal; }
 .mdstudio-ai-inline-card::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; border-bottom-left-radius: 6px; background: var(--mdstudio-ui-diff-add-bar); pointer-events: none; }
+.mdstudio-ai-inline-card.is-insert { margin-top: 4px; padding-top: 6px; border-radius: 6px; }
+.mdstudio-ai-inline-card.is-insert::before { border-top-left-radius: 6px; }
 .mdstudio-ai-fallback-stack .mdstudio-ai-inline-card { margin: 0; padding: 4px 10px 8px; font-size: 14px; }
 .mdstudio-ai-inline-card.is-error { margin-top: 4px; padding: 6px 10px; border-radius: 6px; background: var(--mdstudio-ui-diff-del-bg); }
 .mdstudio-ai-inline-card.is-error::before { border-top-left-radius: 6px; background: var(--mdstudio-ui-diff-del-bar); }
@@ -685,7 +686,8 @@ body[data-ds-dark-theme] .mdstudio-switch.is-on .mdstudio-switch-thumb { backgro
 .mdstudio-skill-meta-grid { flex: none; display: grid; grid-template-columns: 196px minmax(0, 1fr); gap: 10px; }
 .mdstudio-skill-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .mdstudio-skill-label { font-size: 11.5px; font-weight: 600; color: var(--mdstudio-ui-fg-2); }
-.mdstudio-skill-body-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 2px; }
+.mdstudio-skill-body-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin-top: 2px; }
+.mdstudio-skill-flags { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
 .mdstudio-skill-cm-box, .mdstudio-skill-textarea, .mdstudio-skill-readonly { flex: 1 1 200px; min-height: 140px; border: 0.5px solid var(--mdstudio-ui-border-2); border-radius: var(--mdstudio-ui-radius-md); background: var(--mdstudio-ui-bg-1); overflow: hidden; }
 .mdstudio-skill-cm-box { display: flex; flex-direction: column; }
 .mdstudio-skill-cm-box .mdstudio-codemirror, .mdstudio-skill-cm-box .cm-editor, .mdstudio-skill-cm-box .cm-scroller { height: 100%; min-height: 0; max-height: none; }
@@ -759,6 +761,17 @@ body[data-ds-dark-theme] .mdstudio-switch.is-on .mdstudio-switch-thumb { backgro
     html[data-platform] .mdstudio-root[data-mdstudio-host-titlebar] .mdstudio-header .mdstudio-icon-btn { width: 28px; height: 28px; }
     html[data-platform] .mdstudio-root[data-mdstudio-host-titlebar] .mdstudio-header .mdstudio-copy-btn { width: 28px; min-width: 28px; height: 28px; margin-left: 0; }
   }
+}
+@container mdstudio-editor (max-width: 476px) {
+  .mdstudio-toolbar { gap: 0; padding-inline: 5px; }
+  .mdstudio-tool-sep { margin: 0 2px; }
+  .mdstudio-skill-toolbar-label { display: none; }
+}
+@container mdstudio-editor (max-width: 410px) {
+  .mdstudio-toolbar { padding-inline: 3px; }
+  .mdstudio-tool { min-width: 23px; padding: 0 3px; }
+  .mdstudio-format-trigger, .mdstudio-skill-toolbar-trigger { gap: 2px; padding: 0 5px; }
+  .mdstudio-tool-sep { margin: 0 1px; }
 }
 /* ------------------------------------------------------------------------- */
 /* Narrow viewport modals & standalone mobile chrome                          */

@@ -1,11 +1,55 @@
 import { HUMANIZER_ZH_SKILL_BODY } from './humanizer-zh-skill';
 
+import type { SelectionRange } from './article';
+
 export interface WritingSkill {
   id: string;
   name: string;
   description: string;
   instructions: string;
   builtin?: boolean;
+  allowEmptySelection?: boolean;
+}
+
+export interface ParsedSkillMarkdown {
+  name: string;
+  description: string;
+  instructions: string;
+  allowEmptySelection: boolean;
+  triggerSpecified: boolean;
+}
+
+export type AiSessionPhase = 'streaming' | 'ready' | 'error';
+
+export function isSkillSessionBusy(status: AiSessionPhase | null | undefined): boolean {
+  return status === 'streaming' || status === 'ready';
+}
+
+export function trimSelectionNewlines(markdown: string, raw: SelectionRange): SelectionRange {
+  let start = Math.max(0, Math.min(markdown.length, raw.start));
+  let end = Math.max(start, Math.min(markdown.length, raw.end));
+  while (start < end && (markdown[start] === '\n' || markdown[start] === '\r')) start++;
+  while (end > start && (markdown[end - 1] === '\n' || markdown[end - 1] === '\r')) end--;
+  return { start, end };
+}
+
+export function hasNonEmptySelection(markdown: string, range: SelectionRange): boolean {
+  const start = Math.max(0, Math.min(markdown.length, range.start));
+  const end = Math.max(start, Math.min(markdown.length, range.end));
+  return end > start && markdown.slice(start, end).trim().length > 0;
+}
+
+export function resolveSkillRunRange(
+  markdown: string,
+  skill: Pick<WritingSkill, 'allowEmptySelection'>,
+  rawRange: SelectionRange,
+): SelectionRange | null {
+  const clampPos = (n: number): number => Math.max(0, Math.min(markdown.length, n));
+  const clamped = { start: clampPos(rawRange.start), end: clampPos(rawRange.end) };
+  const trimmed = clamped.end > clamped.start ? trimSelectionNewlines(markdown, clamped) : clamped;
+  if (hasNonEmptySelection(markdown, trimmed)) return trimmed;
+  if (!skill.allowEmptySelection) return null;
+  return { start: clamped.start, end: clamped.start };
 }
 
 export interface WritingSkillState {
@@ -72,6 +116,7 @@ export function sanitizeCustomSkill(input: unknown): WritingSkill | null {
     name,
     description: clampText(rec.description, MAX_SKILL_DESC_CHARS),
     instructions,
+    ...(rec.allowEmptySelection === true ? { allowEmptySelection: true } : {}),
   };
 }
 
@@ -162,8 +207,100 @@ function unquoteYaml(raw: string): string {
   return trimmed;
 }
 
+function stripYamlComment(raw: string): string {
+  let quote: '"' | "'" | '' = '';
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    if (quote) {
+      if (quote === '"' && ch === '\\' && i + 1 < raw.length) {
+        i++;
+      } else if (quote === "'" && ch === "'" && raw[i + 1] === "'") {
+        i++;
+      } else if (ch === quote) {
+        quote = '';
+      }
+      continue;
+    }
+    if ((ch === '"' || ch === "'") && (i === 0 || /[\s:,[{]/.test(raw[i - 1]))) {
+      quote = ch;
+    } else if (ch === '#' && (i === 0 || /\s/.test(raw[i - 1]))) {
+      return raw.slice(0, i).trim();
+    }
+  }
+  return raw.trim();
+}
+
 function isYamlBlockScalar(val: string): boolean {
   return /^[>|](?:[+-]\d*|\d+[+-]?)?$/.test(val);
+}
+
+function splitFlowMapEntries(body: string): string[] {
+  const entries: string[] = [];
+  let quote: '"' | "'" | '' = '';
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < body.length; i++) {
+    const ch = body[i];
+    if (quote) {
+      if (quote === '"' && ch === '\\' && i + 1 < body.length) i++;
+      else if (quote === "'" && ch === "'" && body[i + 1] === "'") i++;
+      else if (ch === quote) quote = '';
+      continue;
+    }
+    if ((ch === '"' || ch === "'") && (i === start || /[\s:,[{]/.test(body[i - 1]))) quote = ch;
+    else if (ch === '{' || ch === '[') depth++;
+    else if (ch === '}' || ch === ']') depth = Math.max(0, depth - 1);
+    else if (ch === ',' && depth === 0) {
+      entries.push(body.slice(start, i));
+      start = i + 1;
+    }
+  }
+  entries.push(body.slice(start));
+  return entries;
+}
+
+function parseInlineMetadataTrigger(raw: string): string | undefined {
+  const inner = stripYamlComment(raw);
+  if (!inner.startsWith('{') || !inner.endsWith('}')) return undefined;
+  for (const part of splitFlowMapEntries(inner.slice(1, -1))) {
+    const match = /^\s*(['"]?)mdstudio-trigger\1\s*:\s*(.+?)\s*$/i.exec(part);
+    if (match) return unquoteYaml(match[2]);
+  }
+  return undefined;
+}
+
+function isEmptySelectionTrigger(val: string | undefined): boolean {
+  const normalized = (val || '').trim().toLowerCase();
+  return normalized === 'any' || normalized === 'cursor';
+}
+
+interface MetadataBlockState {
+  active: boolean;
+  childIndent: number;
+  skipBlockIndent: number;
+}
+
+function parseMetadataChildLine(
+  raw: string,
+  trimmed: string,
+  state: MetadataBlockState,
+  fields: Record<string, string>,
+): void {
+  const indent = raw.length - raw.replace(/^[ \t]+/, '').length;
+  if (state.skipBlockIndent >= 0) {
+    if (indent > state.skipBlockIndent) return;
+    state.skipBlockIndent = -1;
+  }
+  if (state.childIndent < 0) state.childIndent = indent;
+  if (indent !== state.childIndent) return;
+  const sub = /^['"]?([a-zA-Z0-9_-]+)['"]?\s*:\s*(.*)$/.exec(trimmed);
+  if (!sub) return;
+  const val = stripYamlComment(sub[2]);
+  if (isYamlBlockScalar(val)) {
+    state.skipBlockIndent = indent;
+    return;
+  }
+  if (val) fields[`metadata.${sub[1].toLowerCase()}`] = unquoteYaml(val);
 }
 
 function parseFrontmatterFields(block: string): Record<string, string> | null {
@@ -171,6 +308,7 @@ function parseFrontmatterFields(block: string): Record<string, string> | null {
   let blockKey = '';
   let blockMode: '>' | '|' | '' = '';
   let blockLines: string[] = [];
+  const metaState: MetadataBlockState = { active: false, childIndent: -1, skipBlockIndent: -1 };
   let seenKey = false;
   const flushBlock = (): void => {
     if (!blockKey) return;
@@ -187,16 +325,30 @@ function parseFrontmatterFields(block: string): Record<string, string> | null {
     flushBlock();
     const trimmed = raw.trim();
     if (!trimmed || trimmed.startsWith('#')) continue;
-    if (seenKey && (/^[ \t]+/.test(raw) || /^-\s+/.test(trimmed))) continue;
+    const isIndented = /^[ \t]+/.test(raw);
+    if (seenKey && (isIndented || /^-\s+/.test(trimmed))) {
+      if (metaState.active && isIndented) parseMetadataChildLine(raw, trimmed, metaState, fields);
+      continue;
+    }
+    metaState.active = false;
+    metaState.childIndent = -1;
+    metaState.skipBlockIndent = -1;
     const m = /^([a-zA-Z0-9_-]+)\s*:\s*(.*)$/.exec(trimmed);
     if (!m) return null;
     seenKey = true;
     const key = m[1].toLowerCase();
-    const val = m[2].trim();
+    const val = stripYamlComment(m[2]);
     if (isYamlBlockScalar(val)) {
       blockKey = key;
       blockMode = val.startsWith('>') ? '>' : '|';
       blockLines = [];
+    } else if (key === 'metadata') {
+      if (!val) {
+        metaState.active = true;
+      } else {
+        const inlineTrigger = parseInlineMetadataTrigger(val);
+        if (inlineTrigger !== undefined) fields['metadata.mdstudio-trigger'] = inlineTrigger;
+      }
     } else if (val) {
       fields[key] = unquoteYaml(val);
     }
@@ -205,10 +357,7 @@ function parseFrontmatterFields(block: string): Record<string, string> | null {
   return seenKey ? fields : null;
 }
 
-export function parseSkillMarkdown(
-  raw: string,
-  fallbackName = '自定义 Skill',
-): { name: string; description: string; instructions: string } {
+export function parseSkillMarkdown(raw: string, fallbackName = '自定义 Skill'): ParsedSkillMarkdown {
   const normalized = String(raw || '')
     .replace(/\r\n?/g, '\n')
     .trim();
@@ -230,6 +379,8 @@ export function parseSkillMarkdown(
     name: rawName.trim().slice(0, MAX_SKILL_NAME_CHARS) || fallbackName,
     description: (meta.description || '').slice(0, MAX_SKILL_DESC_CHARS),
     instructions: (hasFrontmatter ? body : body || normalized).slice(0, MAX_SKILL_BODY_CHARS),
+    allowEmptySelection: isEmptySelectionTrigger(meta['metadata.mdstudio-trigger']),
+    triggerSpecified: Object.hasOwn(meta, 'metadata.mdstudio-trigger'),
   };
 }
 
@@ -241,14 +392,18 @@ function toSkillSlug(name: string): string {
   return ascii || 'custom-writing-skill';
 }
 
-export function serializeSkillMarkdown(skill: Pick<WritingSkill, 'name' | 'description' | 'instructions'>): string {
+export function serializeSkillMarkdown(
+  skill: Pick<WritingSkill, 'name' | 'description' | 'instructions' | 'allowEmptySelection'>,
+): string {
   const slug = toSkillSlug(skill.name);
   const titleLine = skill.name && skill.name !== slug ? [`title: ${JSON.stringify(skill.name)}`] : [];
+  const metadataLines = skill.allowEmptySelection ? ['metadata:', '  mdstudio-trigger: any'] : [];
   const lines = [
     '---',
     `name: ${slug}`,
     ...titleLine,
     `description: ${JSON.stringify(skill.description || skill.name)}`,
+    ...metadataLines,
     '---',
     '',
     skill.instructions.trim(),
@@ -280,6 +435,35 @@ export function buildSelectionSkillPrompt(params: {
     `<document_title>${params.title || '未命名文章'}</document_title>`,
     before ? `<context_before_readonly>\n${before}\n</context_before_readonly>` : '',
     `<target_text>\n${target}\n</target_text>`,
+    after ? `<context_after_readonly>\n${after}\n</context_after_readonly>` : '',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+  return { system, prompt };
+}
+
+const CURSOR_SYSTEM_GUARD = [
+  '你是内嵌在 Markdown Studio 写作器中的精准内容生成引擎。',
+  '严格执行下方 <skill_instructions>，结合 <document_title> 与光标前后只读上下文，在光标位置生成新的 Markdown 内容，并遵守以下输出协议：',
+  '1. 直接输出要插入光标处的 Markdown 正文，严禁包裹在 ```markdown 代码块中，严禁输出问候、解释或修改说明。',
+  '2. 严禁重复输出 <context_before_readonly> 或 <context_after_readonly> 中已有的正文内容。',
+  '3. 输出结构清晰的 Markdown，可按需使用标题、列表、代码块、表格、数学公式及 :::lead / :::tldr 等排版块。',
+].join('\n');
+
+export function buildCursorSkillPrompt(params: {
+  skill: WritingSkill;
+  title: string;
+  markdown: string;
+  cursor: number;
+}): { system: string; prompt: string } {
+  const pos = Math.max(0, Math.min(params.markdown.length, params.cursor));
+  const before = params.markdown.slice(Math.max(0, pos - 1200), pos).trim();
+  const after = params.markdown.slice(pos, Math.min(params.markdown.length, pos + 600)).trim();
+  const system = `${CURSOR_SYSTEM_GUARD}\n\n<skill_instructions name=${JSON.stringify(params.skill.name)}>\n${params.skill.instructions}\n</skill_instructions>`;
+  const prompt = [
+    `<document_title>${params.title || '未命名文章'}</document_title>`,
+    before ? `<context_before_readonly>\n${before}\n</context_before_readonly>` : '',
+    '<cursor_position>在此处直接生成并插入新的 Markdown 正文</cursor_position>',
     after ? `<context_after_readonly>\n${after}\n</context_after_readonly>` : '',
   ]
     .filter(Boolean)

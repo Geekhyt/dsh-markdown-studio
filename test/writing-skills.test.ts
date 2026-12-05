@@ -13,16 +13,20 @@ import {
   applySkillPatches,
   BUILTIN_HUMANIZER_ID,
   BUILTIN_HUMANIZER_SKILL,
+  buildCursorSkillPrompt,
   buildSelectionSkillPrompt,
   createCustomSkillId,
   defaultWritingSkillState,
   findWritingSkill,
   hasMissingProtectedTokens,
+  hasNonEmptySelection,
+  isSkillSessionBusy,
   MAX_CUSTOM_SKILLS,
   nextCustomSkillName,
   parseSkillMarkdown,
   removeCustomSkill,
   resolveActiveSkill,
+  resolveSkillRunRange,
   sanitizeCustomSkill,
   sanitizeWritingSkillState,
   serializeSkillMarkdown,
@@ -165,6 +169,184 @@ await check('SKILL.md frontmatter parser and serializer round-trip cleanly', () 
   const headingOnly = parseSkillMarkdown('# 极简叙事\n\n不要感叹号。');
   assert.equal(headingOnly.name, '极简叙事');
   assert.equal(headingOnly.description, '');
+  assert.equal(headingOnly.allowEmptySelection, false);
+
+  const cursorSkillMd = [
+    '---',
+    'name: article-draft',
+    'title: "公众号初稿生成"',
+    'description: "按大纲与上下文在光标处直接生成正文"',
+    'metadata:',
+    '  mdstudio-trigger: any',
+    '---',
+    '',
+    '根据标题与前文直接生成下一节内容。',
+  ].join('\n');
+  const parsedCursor = parseSkillMarkdown(cursorSkillMd);
+  assert.equal(parsedCursor.name, '公众号初稿生成');
+  assert.equal(parsedCursor.allowEmptySelection, true);
+
+  const inlineFlowCursor = parseSkillMarkdown(
+    '---\nname: quick-continue\nmetadata: { mdstudio-trigger: "cursor", author: "team" }\n---\n继续写两段。',
+  );
+  assert.equal(inlineFlowCursor.allowEmptySelection, true);
+
+  const selectionOnlyMeta = parseSkillMarkdown(
+    '---\nname: polish-only\nmetadata:\n  mdstudio-trigger: selection\n---\n仅润色选区。',
+  );
+  assert.equal(selectionOnlyMeta.allowEmptySelection, false);
+  assert.equal(selectionOnlyMeta.triggerSpecified, true);
+
+  const commentedBlock = parseSkillMarkdown(
+    '---\nname: commented\nmetadata: # DSH extension block\n  mdstudio-trigger: any # allow cursor\n---\n正文。',
+  );
+  assert.equal(commentedBlock.allowEmptySelection, true);
+  assert.equal(commentedBlock.triggerSpecified, true);
+
+  const commentedQuoted = parseSkillMarkdown(
+    '---\nname: commented-quoted\nmetadata:\n  mdstudio-trigger: "cursor" # inline comment\n---\n正文。',
+  );
+  assert.equal(commentedQuoted.allowEmptySelection, true);
+
+  const commentedFlow = parseSkillMarkdown(
+    '---\nname: commented-flow\nmetadata: { mdstudio-trigger: any } # trailing comment\n---\n正文。',
+  );
+  assert.equal(commentedFlow.allowEmptySelection, true);
+
+  const nestedTrap = parseSkillMarkdown(
+    '---\nname: nested-trap\nmetadata:\n  mdstudio-trigger: selection\n  nested:\n    mdstudio-trigger: any\n---\n正文。',
+  );
+  assert.equal(nestedTrap.allowEmptySelection, false, 'nested metadata sub-key must not overwrite top-level trigger');
+
+  const blockScalarTrap = parseSkillMarkdown(
+    '---\nname: scalar-trap\nmetadata:\n  note: |\n    mdstudio-trigger: any\n---\n正文。',
+  );
+  assert.equal(blockScalarTrap.allowEmptySelection, false, 'metadata block scalar prose must not trigger cursor mode');
+
+  const afterBlockScalar = parseSkillMarkdown(
+    '---\nname: after-scalar\nmetadata:\n  note: |\n    mdstudio-trigger: selection\n  mdstudio-trigger: cursor\n---\n正文。',
+  );
+  assert.equal(afterBlockScalar.allowEmptySelection, true, 'sibling metadata key after block scalar still parses');
+
+  const quotedCommaTrap = parseSkillMarkdown(
+    '---\nname: quoted-trap\nmetadata: { note: "demo: , mdstudio-trigger: any, end" }\n---\n正文。',
+  );
+  assert.equal(quotedCommaTrap.allowEmptySelection, false, 'quoted string inside flow map must not match trigger');
+  assert.equal(quotedCommaTrap.triggerSpecified, false);
+
+  const nestedFlowTrap = parseSkillMarkdown(
+    '---\nname: nested-flow\nmetadata: { nested: { a: 1, mdstudio-trigger: any }, mdstudio-trigger: selection }\n---\n正文。',
+  );
+  assert.equal(nestedFlowTrap.allowEmptySelection, false, 'nested flow map must not override top-level trigger');
+  assert.equal(nestedFlowTrap.triggerSpecified, true);
+
+  const quotedCommaVal = parseSkillMarkdown(
+    '---\nname: comma-val\nmetadata: { mdstudio-trigger: "any, alt" }\n---\n正文。',
+  );
+  assert.equal(
+    quotedCommaVal.allowEmptySelection,
+    false,
+    'quoted comma value unquotes intact without truncating to any',
+  );
+
+  const apostropheComment = parseSkillMarkdown(
+    "---\nname: apostrophe\ndescription: Writer's guide # note\nmetadata: { author: O'Reilly, mdstudio-trigger: any } # trailing\n---\n正文。",
+  );
+  assert.equal(apostropheComment.description, "Writer's guide");
+  assert.equal(apostropheComment.allowEmptySelection, true);
+
+  const serializedCursor = serializeSkillMarkdown({
+    name: '公众号初稿生成',
+    description: '按大纲与上下文在光标处直接生成正文',
+    instructions: '根据标题与前文直接生成下一节内容。',
+    allowEmptySelection: true,
+  });
+  assert.ok(serializedCursor.includes('metadata:\n  mdstudio-trigger: any'));
+  assert.equal(parseSkillMarkdown(serializedCursor).allowEmptySelection, true);
+  assert.equal(serialized.includes('mdstudio-trigger'), false);
+});
+
+await check('cursor-mode custom skills sanitize, persist, backup and build cursor prompts cleanly', () => {
+  const clean = sanitizeCustomSkill({
+    id: 'skill:draft',
+    name: '大纲扩写',
+    description: '光标处直接生成',
+    instructions: '按上文标题写一节',
+    allowEmptySelection: true,
+  });
+  assert.deepEqual(clean, {
+    id: 'skill:draft',
+    name: '大纲扩写',
+    description: '光标处直接生成',
+    instructions: '按上文标题写一节',
+    allowEmptySelection: true,
+  });
+
+  const doc = '# AI 写作\n\n## 背景\n\n\n## 结语\n';
+  const cursor = doc.indexOf('\n\n## 结语') + 1;
+  const cursorPrompt = buildCursorSkillPrompt({
+    skill: clean!,
+    title: 'AI 写作',
+    markdown: doc,
+    cursor,
+  });
+  assert.ok(cursorPrompt.system.includes('内容生成引擎'));
+  assert.ok(cursorPrompt.system.includes('按上文标题写一节'));
+  assert.ok(cursorPrompt.prompt.includes('<document_title>AI 写作</document_title>'));
+  assert.ok(cursorPrompt.prompt.includes('<context_before_readonly>'));
+  assert.ok(cursorPrompt.prompt.includes('<cursor_position>'));
+  assert.ok(cursorPrompt.prompt.includes('<context_after_readonly>'));
+
+  const emptyDocPrompt = buildCursorSkillPrompt({
+    skill: clean!,
+    title: '',
+    markdown: '',
+    cursor: 99,
+  });
+  assert.ok(emptyDocPrompt.prompt.includes('<document_title>未命名文章</document_title>'));
+  assert.ok(emptyDocPrompt.prompt.includes('<cursor_position>'));
+  assert.equal(emptyDocPrompt.prompt.includes('<context_before_readonly>'), false);
+
+  const mem = new Map<string, string>();
+  const storage = {
+    getItem: (k: string) => mem.get(k) ?? null,
+    setItem: (k: string, v: string) => {
+      mem.set(k, v);
+    },
+  };
+  saveWritingSkills({ activeSkillId: clean!.id, customSkills: [clean!] }, storage);
+  const loaded = loadWritingSkills(storage);
+  assert.equal(loaded.customSkills[0]?.allowEmptySelection, true);
+  const backup = createLibraryBackup(
+    {
+      activeId: 'd1',
+      docs: [{ id: 'd1', title: 'T', markdown: '# T', settings: {} as never, view: 'split', updatedAt: 1 }],
+      trash: [],
+    },
+    loaded,
+  );
+  assert.equal(extractBackupWritingSkills(backup)?.customSkills[0]?.allowEmptySelection, true);
+
+  assert.equal(hasNonEmptySelection('abc', { start: 0, end: 0 }), false);
+  assert.equal(hasNonEmptySelection('   \n  ', { start: 0, end: 5 }), false);
+  assert.equal(hasNonEmptySelection('hello', { start: 0, end: 5 }), true);
+  assert.deepEqual(resolveSkillRunRange('hello', { allowEmptySelection: false }, { start: 2, end: 2 }), null);
+  assert.deepEqual(resolveSkillRunRange('hello', { allowEmptySelection: true }, { start: 2, end: 2 }), {
+    start: 2,
+    end: 2,
+  });
+  assert.deepEqual(resolveSkillRunRange('\nhello\n', { allowEmptySelection: false }, { start: 0, end: 7 }), {
+    start: 1,
+    end: 6,
+  });
+  assert.deepEqual(resolveSkillRunRange('   \n  ', { allowEmptySelection: true }, { start: 1, end: 4 }), {
+    start: 1,
+    end: 1,
+  });
+  assert.equal(isSkillSessionBusy('streaming'), true);
+  assert.equal(isSkillSessionBusy('ready'), true);
+  assert.equal(isSkillSessionBusy('error'), false);
+  assert.equal(isSkillSessionBusy(null), false);
 });
 
 await check('selection prompt, fence unwrapper, patch applier and protected token guard work', () => {

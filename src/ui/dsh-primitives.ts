@@ -667,7 +667,7 @@ export function createDshBridge(React: typeof ReactNamespace, primitives?: DshPr
     if (isMenuLabel(entry))
       return h('div', { key: entry.id, className: 'mdstudio-menu-group', role: 'presentation' }, entry.text);
     const item: DshMenuItem = entry;
-    const active = isMenuEntrySelected(props, item.id);
+    const active = !item.disabled && isMenuEntrySelected(props, item.id);
     const cls =
       'mdstudio-menu-item mdstudio-drop-item' + (item.danger ? ' is-danger' : '') + (active ? ' is-active' : '');
     return h(

@@ -1444,11 +1444,10 @@ assert.ok(
   `editor selection is neutral, not accent-blue or CodeMirror lavender (${selectionBackground})`,
 );
 
-// CodeMirror AI Writing Skills: selection-only floating pill, block widget push-down card, Tab accept + Undo, and More-menu SkillManagerDialog
 assert.equal(
-  await page.locator('.mdstudio-toolbar .mdstudio-skill-split').count(),
-  0,
-  'formatting toolbar contains no AI button',
+  await page.locator('.mdstudio-toolbar .mdstudio-skill-toolbar-trigger').count(),
+  1,
+  'editor toolbar exposes unified Writing Skills dropdown trigger',
 );
 assert.ok(
   (await page.locator('.mdstudio-skill-split.is-floating').count()) === 1,
@@ -1551,8 +1550,8 @@ if (smokeLineBox) {
   );
 }
 
-await page.locator('button[aria-label="更多"]').click();
-await page.getByRole('menuitem', { name: /写作 Skill 管理/ }).click();
+await page.locator('.mdstudio-toolbar .mdstudio-skill-toolbar-trigger').click();
+await page.getByRole('menuitem', { name: /新建 \/ 管理自定义 Skill/ }).click();
 await page.waitForSelector('.mdstudio-skill-modal', { timeout: 5000 });
 await page.getByRole('button', { name: '新建', exact: true }).click();
 await page.waitForSelector('.mdstudio-skill-cm-box .cm-editor', { timeout: 5000 });
@@ -1576,8 +1575,113 @@ assert.deepEqual(
   [],
   `SkillManagerDialog has no serious axe violations: ${JSON.stringify(skillModalAxe)}`,
 );
+await page.getByLabel('无选区时在光标处生成').check();
+await page.locator('.mdstudio-skill-modal input:not([type="file"]):not([type="checkbox"])').first().fill('光标起草');
 await page.getByRole('button', { name: '保存 Skill' }).click();
 await page.waitForTimeout(80);
+await page.keyboard.press('Escape');
+await page.waitForSelector('.mdstudio-skill-modal', { state: 'detached', timeout: 3000 });
+await page.waitForTimeout(100);
+
+await page.locator('.cm-content').click();
+await page.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowDown' : 'Control+End');
+await page.keyboard.press('Enter');
+await page.keyboard.press('Enter');
+await page.keyboard.type('/');
+await page.waitForSelector('.mdstudio-slash', { timeout: 3000 });
+assert.equal(
+  await page.locator('.mdstudio-slash-item', { hasText: '光标起草' }).count(),
+  0,
+  'slash menu stays strictly Markdown syntax shortcuts without AI skills',
+);
+for (let i = 0; i < 12; i++) await page.keyboard.press('ArrowDown');
+await page.waitForTimeout(80);
+const slashScrollCheck = await page.evaluate(() => {
+  const container = document.querySelector<HTMLElement>('.mdstudio-slash');
+  const active = document.querySelector<HTMLElement>('.mdstudio-slash-item.is-active');
+  if (!container || !active) return null;
+  const cRect = container.getBoundingClientRect();
+  const aRect = active.getBoundingClientRect();
+  return {
+    scrollTop: container.scrollTop,
+    inView: aRect.top >= cRect.top - 1 && aRect.bottom <= cRect.bottom + 1,
+  };
+});
+assert.ok(
+  slashScrollCheck && slashScrollCheck.scrollTop > 0 && slashScrollCheck.inView,
+  `ArrowDown scrolls overflowing slash menu to keep active item visible (${JSON.stringify(slashScrollCheck)})`,
+);
+await page.keyboard.press('Backspace');
+await page.waitForSelector('.mdstudio-slash', { state: 'detached', timeout: 3000 });
+
+await page.locator('.mdstudio-toolbar .mdstudio-skill-toolbar-trigger').click();
+await page.waitForSelector('.mdstudio-skill-menu-list', { timeout: 3000 });
+const cursorToolbarItem = page.locator('.mdstudio-skill-menu-list [role="menuitem"]', { hasText: '光标起草' });
+const builtinToolbarItem = page.locator('.mdstudio-skill-menu-list [role="menuitem"]', { hasText: '去 AI 味' });
+assert.equal(
+  await cursorToolbarItem.isDisabled(),
+  false,
+  'toolbar Skill menu enables cursor-ready skill without selection',
+);
+assert.equal(
+  await builtinToolbarItem.isDisabled(),
+  true,
+  'toolbar Skill menu disables selection-only skill without selection',
+);
+const disabledBuiltinStyle = await builtinToolbarItem.evaluate((el) => ({
+  opacity: Number(getComputedStyle(el).opacity),
+  cursor: getComputedStyle(el).cursor,
+  hasActiveClass: el.classList.contains('is-active'),
+}));
+assert.ok(
+  disabledBuiltinStyle.opacity < 0.7 &&
+    disabledBuiltinStyle.cursor === 'not-allowed' &&
+    !disabledBuiltinStyle.hasActiveClass,
+  `disabled toolbar Skill item renders visually muted without active class (${JSON.stringify(disabledBuiltinStyle)})`,
+);
+await cursorToolbarItem.click();
+await page.waitForSelector('.cm-editor .mdstudio-ai-inline-card.is-insert.is-ready', { timeout: 5000 });
+assert.equal(
+  await page.locator('.cm-editor .mdstudio-cm-ai-del-line, .cm-editor .mdstudio-cm-ai-del-range').count(),
+  0,
+  'cursor insertion card has zero red deletion bands in CodeMirror',
+);
+assert.equal(
+  await page.locator('.cm-editor .mdstudio-ai-inline-btns button', { hasText: '插入' }).count(),
+  1,
+  'cursor insertion card renders 插入 button in CodeMirror',
+);
+await page.keyboard.press('Tab');
+await page.waitForSelector('.cm-editor .mdstudio-ai-inline-card', { state: 'detached', timeout: 3000 });
+assert.equal(
+  await page.locator('.cm-editor .mdstudio-ai-ghost-collapse').count(),
+  0,
+  'cursor insertion accept mounts zero empty red deletion ghosts',
+);
+assert.ok(
+  (await page.locator('.cm-editor .mdstudio-cm-ai-ink-settle').count()) >= 1,
+  'cursor insertion accept settles inserted prose with green glow',
+);
+await page.waitForTimeout(80);
+await page.keyboard.press('Enter');
+await page.keyboard.press('Enter');
+await page.keyboard.type('/');
+await page.waitForSelector('.mdstudio-slash', { timeout: 3000 });
+const slashTailLine = await page.evaluate(() => {
+  const lines = Array.from(document.querySelectorAll('.cm-line')).map((e) => e.textContent || '');
+  return lines[lines.length - 1] ?? '';
+});
+assert.equal(slashTailLine, '/', 'typing Enter+Enter+/ during accept settle transition keeps caret on the new line');
+await page.keyboard.press('Backspace');
+await page.waitForSelector('.mdstudio-slash', { state: 'detached', timeout: 3000 });
+await page.keyboard.press('Backspace');
+await page.keyboard.press('Backspace');
+await page.keyboard.press(process.platform === 'darwin' ? 'Meta+z' : 'Control+z');
+await page.waitForTimeout(80);
+
+await page.locator('.mdstudio-toolbar .mdstudio-skill-toolbar-trigger').click();
+await page.getByRole('menuitem', { name: /新建 \/ 管理自定义 Skill/ }).click();
+await page.waitForSelector('.mdstudio-skill-modal', { timeout: 5000 });
 await page.getByRole('button', { name: '删除', exact: true }).click();
 await page.waitForTimeout(60);
 await page.keyboard.press('Escape');
@@ -1601,6 +1705,39 @@ for (const width of [360, 640, 720, 760]) {
     return { ok: true, reason: '' };
   });
   assert.ok(layoutCheck.ok, `narrow container ${width}px layout holds: ${layoutCheck.reason}`);
+}
+for (const cfg of [
+  { width: 760, openSettings: false },
+  { width: 1221, openSettings: true },
+]) {
+  await page.setViewportSize({ width: cfg.width, height: 860 });
+  if (cfg.openSettings) {
+    await page.locator('button[aria-label="设置"]').click();
+    await page.waitForSelector('.mdstudio-drawer', { timeout: 3000 });
+  }
+  await page.waitForTimeout(80);
+  const tbCheck = await page.evaluate(() => {
+    const tb = document.querySelector<HTMLElement>('.mdstudio-toolbar');
+    const trig = document.querySelector<HTMLElement>('.mdstudio-skill-toolbar-trigger');
+    if (!tb || !trig) return { ok: false, reason: 'missing toolbar or trigger' };
+    const tbRect = tb.getBoundingClientRect();
+    const trigRect = trig.getBoundingClientRect();
+    const overflow = tb.scrollWidth - tb.clientWidth;
+    if (overflow > 1)
+      return { ok: false, reason: `toolbar overflow ${overflow}px (${tb.scrollWidth}/${tb.clientWidth})` };
+    if (trigRect.right > tbRect.right + 1) {
+      return { ok: false, reason: `Skill trigger clipped (${trigRect.right} > ${tbRect.right})` };
+    }
+    return { ok: true, reason: '' };
+  });
+  assert.ok(
+    tbCheck.ok,
+    `toolbar Skill trigger stays unclipped at ${cfg.width}px (settings=${cfg.openSettings}): ${tbCheck.reason}`,
+  );
+  if (cfg.openSettings) {
+    await page.locator('.mdstudio-drawer .mdstudio-icon-btn').click();
+    await page.waitForSelector('.mdstudio-drawer', { state: 'detached', timeout: 3000 });
+  }
 }
 
 // Seeded deterministic interactive Monkey Bot: random interleaving across overlays, modes, themes & widths
@@ -1796,8 +1933,8 @@ await page.waitForTimeout(60);
   // 4. Narrow 390px SkillManagerDialog builtin card stays inside modal bounds
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForTimeout(80);
-  await page.locator('button[aria-label="更多"]').click();
-  await page.locator('.mdstudio-menu-item', { hasText: '写作 Skill' }).click();
+  await page.locator('.mdstudio-toolbar .mdstudio-skill-toolbar-trigger').click();
+  await page.locator('.mdstudio-menu-item', { hasText: '新建 / 管理自定义 Skill' }).click();
   await page.waitForSelector('.mdstudio-skill-modal', { timeout: 3000 });
   const skillCardFit = await page.evaluate(() => {
     const card = document.querySelector('.mdstudio-skill-builtin-head')!.getBoundingClientRect();

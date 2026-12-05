@@ -330,9 +330,11 @@ class AiInlineBlockWidget extends WidgetType {
 
   updateDOM(dom: HTMLElement): boolean {
     const item = this.spec;
+    const isInsert = item.from === item.to && item.status !== 'error';
     const labelsKey = `${item.primaryLabel}\0${item.secondaryLabel}\0${item.retryLabel || ''}`;
     if (dom.getAttribute('data-mdstudio-ai-patch') !== item.id) return false;
     if (dom.getAttribute('data-mdstudio-ai-status') !== item.status) return false;
+    if (dom.classList.contains('is-insert') !== isInsert) return false;
     if (dom.getAttribute('data-mdstudio-ai-labels') !== labelsKey) return false;
     const existingWarn = dom.querySelector<HTMLElement>('.mdstudio-ai-inline-reason');
     if (Boolean(item.warning) !== Boolean(existingWarn)) return false;
@@ -349,8 +351,9 @@ class AiInlineBlockWidget extends WidgetType {
 
   toDOM(): HTMLElement {
     const item = this.spec;
+    const isInsert = item.from === item.to && item.status !== 'error';
     const wrap = document.createElement('div');
-    wrap.className = 'mdstudio-ai-inline-card is-' + item.status;
+    wrap.className = 'mdstudio-ai-inline-card is-' + item.status + (isInsert ? ' is-insert' : '');
     wrap.setAttribute('data-mdstudio-ai-patch', item.id);
     wrap.setAttribute('data-mdstudio-ai-status', item.status);
     wrap.setAttribute(
@@ -522,12 +525,18 @@ function appendAcceptTransition(
 ): void {
   if (spec.inlinePhrase) {
     appendOffsetMarks(from, to, spec.offsets, 'mdstudio-cm-ai-ink-settle', out);
-    out.push(Decoration.widget({ widget: new AiDiffGhostWidget(spec), block: true, side: 1 }).range(doc.lineAt(to).to));
+    if (spec.ghostParts.length > 0) {
+      out.push(
+        Decoration.widget({ widget: new AiDiffGhostWidget(spec), block: true, side: 1 }).range(doc.lineAt(to).to),
+      );
+    }
     return;
   }
-  out.push(
-    Decoration.widget({ widget: new AiDiffGhostWidget(spec), block: true, side: -1 }).range(doc.lineAt(from).from),
-  );
+  if (spec.ghostParts.length > 0) {
+    out.push(
+      Decoration.widget({ widget: new AiDiffGhostWidget(spec), block: true, side: -1 }).range(doc.lineAt(from).from),
+    );
+  }
   appendOffsetMarks(from, to, spec.offsets, 'mdstudio-cm-ai-ink-settle', out);
 }
 
@@ -715,6 +724,7 @@ export function create(options: EditorOptions): EditorApi {
   const state = EditorState.create({ doc: opts.doc || '', extensions });
   const view = new EditorView({ state, parent: opts.parent });
   let lastInlineBlockCount = 0;
+  let lastAppliedAcceptSeq = -1;
   view.scrollDOM.tabIndex = 0;
   view.scrollDOM.setAttribute('role', 'region');
   view.scrollDOM.setAttribute('aria-label', resolveAriaLabel(opts.ariaLabel, opts.placeholder));
@@ -843,8 +853,12 @@ export function create(options: EditorOptions): EditorApi {
     },
     setDiffTransition(transition: EditorDiffTransition | null) {
       if (isCss) return;
+      const shouldMoveCaret = Boolean(
+        transition && transition.kind === 'accept' && transition.seq !== lastAppliedAcceptSeq,
+      );
+      if (shouldMoveCaret && transition) lastAppliedAcceptSeq = transition.seq;
       const moveCaret =
-        transition && transition.kind === 'accept'
+        shouldMoveCaret && transition
           ? { selection: { anchor: Math.max(0, Math.min(view.state.doc.length, transition.to)) } }
           : {};
       view.dispatch({

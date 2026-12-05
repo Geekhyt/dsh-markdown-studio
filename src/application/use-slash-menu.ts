@@ -341,8 +341,21 @@ function computeSlashPos(
 function scrollActiveSlashItem(rootEl: HTMLElement | null): void {
   if (typeof window === 'undefined' || !rootEl) return;
   window.requestAnimationFrame(function () {
-    const active = rootEl.querySelector('.mdstudio-slash-item.is-active');
-    if (active && typeof active.scrollIntoView === 'function') {
+    const container = rootEl.querySelector<HTMLElement>('.mdstudio-slash');
+    const active = rootEl.querySelector<HTMLElement>('.mdstudio-slash-item.is-active');
+    if (!active) return;
+    if (container && container.clientHeight > 0 && container.scrollHeight > container.clientHeight) {
+      const cRect = container.getBoundingClientRect();
+      const aRect = active.getBoundingClientRect();
+      const pad = 4;
+      if (aRect.top < cRect.top + pad) {
+        container.scrollTop -= cRect.top + pad - aRect.top;
+      } else if (aRect.bottom > cRect.bottom - pad) {
+        container.scrollTop += aRect.bottom - (cRect.bottom - pad);
+      }
+      return;
+    }
+    if (typeof active.scrollIntoView === 'function') {
       try {
         active.scrollIntoView({ block: 'nearest' });
       } catch {
@@ -422,8 +435,10 @@ export function useSlashMenu(options: SlashMenuOptions): SlashMenuApi {
       layoutScrollGuardRef.current = true;
       if (guardRafRef.current !== null) window.cancelAnimationFrame(guardRafRef.current);
       guardRafRef.current = window.requestAnimationFrame(function () {
-        guardRafRef.current = null;
-        layoutScrollGuardRef.current = false;
+        guardRafRef.current = window.requestAnimationFrame(function () {
+          guardRafRef.current = null;
+          layoutScrollGuardRef.current = false;
+        });
       });
     }
     const pos = computeSlashPos(rootRef.current, options.coordsAtPos, slashStart);

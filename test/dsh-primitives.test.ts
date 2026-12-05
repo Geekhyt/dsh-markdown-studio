@@ -267,11 +267,12 @@ const h = React.createElement;
         listClassName: 'custom-menu-list',
         ariaLabel: 'Actions',
         selectedId: 'a',
-        selectedIds: ['b'],
+        selectedIds: ['b', 'd'],
         items: [
           { type: 'label', id: 'lbl', text: 'Group' },
           { id: 'a', label: 'Item A', icon: h('span', null, 'A'), shortcut: toMenuShortcut(['Ctrl+', '', 'S']) },
           { id: 'b', label: 'Item B', shortcut: toMenuShortcut(['⌘', 'B']) },
+          { id: 'd', label: 'Disabled D', disabled: true },
           { type: 'separator', id: 'sep' },
           { id: 'c', label: 'Danger C', danger: true },
         ],
@@ -321,6 +322,21 @@ const h = React.createElement;
   assert.ok(
     container.querySelector('.mdstudio-fallback-modal.is-warning .mdstudio-modal-warn-icon'),
     'FallbackModal renders warning icon when tone="warning"',
+  );
+  const disabledMenuItem = Array.from(
+    document.querySelectorAll<HTMLButtonElement>('.custom-menu-list [role="menuitem"]'),
+  ).find((el) => (el.textContent || '').includes('Disabled D'));
+  assert.ok(disabledMenuItem && disabledMenuItem.disabled, 'FallbackMenu renders disabled menu item');
+  assert.equal(
+    disabledMenuItem!.classList.contains('is-active'),
+    false,
+    'disabled FallbackMenu item never gets active highlight even if present in selectedIds',
+  );
+  assert.equal(disabledMenuItem!.getAttribute('aria-current'), null, 'disabled FallbackMenu item omits aria-current');
+  assert.equal(
+    disabledMenuItem!.querySelector('.mdstudio-menu-check'),
+    null,
+    'disabled FallbackMenu item omits checkmark',
   );
 
   const checkInput = container.querySelector<HTMLInputElement>('.fb-check input[type="checkbox"]');
@@ -372,16 +388,20 @@ const h = React.createElement;
   const menuEl = container.querySelector<HTMLDivElement>('.mdstudio-menu');
   assert.ok(menuEl);
   const menuItems = Array.from(menuEl.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'));
-  assert.equal(menuItems.length, 4);
+  assert.equal(menuItems.length, 5);
   menuItems[0].focus();
   await act(async () => {
     menuEl.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
   });
   assert.equal(document.activeElement, menuItems[1]);
   await act(async () => {
+    menuEl.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+  });
+  assert.equal(document.activeElement, menuItems[3], 'ArrowDown skips disabled menu item');
+  await act(async () => {
     menuEl.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'End', bubbles: true }));
   });
-  assert.equal(document.activeElement, menuItems[3]);
+  assert.equal(document.activeElement, menuItems[4]);
   await act(async () => {
     menuEl.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
   });
@@ -389,7 +409,7 @@ const h = React.createElement;
   await act(async () => {
     menuEl.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
   });
-  assert.equal(document.activeElement, menuItems[3]);
+  assert.equal(document.activeElement, menuItems[4]);
   await act(async () => {
     menuItems[1].click();
   });
