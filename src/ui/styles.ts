@@ -57,7 +57,7 @@ export const CHROME_CSS: string = `:root, body, .mdstudio-root {
   --mdstudio-ui-success: var(--dsw-alias-state-success-primary, #166534);
   --mdstudio-ui-warn: var(--dsw-alias-state-warn-primary, #9a3412);
   --mdstudio-ui-error: var(--dsw-alias-state-error-primary, #c81e1e);
-  --mdstudio-ui-danger-fill: var(--dsw-alias-button-danger-fill, #c81e1e);
+  --mdstudio-ui-danger-fill: #c81e1e;
   --mdstudio-ui-hover: var(--dsw-alias-interactive-bg-hover, rgba(15, 17, 21, 0.055));
   --mdstudio-ui-active: var(--dsw-alias-interactive-bg-active, rgba(15, 17, 21, 0.09));
   --mdstudio-ui-danger-hover: var(--dsw-alias-interactive-bg-hover-danger, rgba(200, 30, 30, 0.08));
@@ -128,7 +128,7 @@ body[data-ds-dark-theme], body[data-ds-dark-theme] .mdstudio-root {
   --mdstudio-ui-success: var(--dsw-alias-state-success-primary, #86efac);
   --mdstudio-ui-warn: var(--dsw-alias-state-warn-primary, #fcd34d);
   --mdstudio-ui-error: var(--dsw-alias-state-error-primary, #fca5a5);
-  --mdstudio-ui-danger-fill: var(--dsw-alias-button-danger-fill, #dc2626);
+  --mdstudio-ui-danger-fill: #dc2626;
   --mdstudio-ui-hover: var(--dsw-alias-interactive-bg-hover, rgba(255, 255, 255, 0.065));
   --mdstudio-ui-active: var(--dsw-alias-interactive-bg-active, rgba(255, 255, 255, 0.11));
   --mdstudio-ui-danger-hover: var(--dsw-alias-interactive-bg-hover-danger, rgba(248, 113, 113, 0.14));

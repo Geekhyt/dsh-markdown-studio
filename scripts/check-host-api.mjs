@@ -27,7 +27,7 @@ function loadPrimaryPrimitiveIcons() {
   if (!blockMatch) {
     throw new Error('Could not locate PRIMITIVE_ICON_KEYS in src/ui/dsh-primitives.ts');
   }
-  return Array.from(blockMatch[0].matchAll(/:\s*\['([^']+)'/g), (match) => match[1]);
+  return Array.from(blockMatch[0].matchAll(/:\s*'([^']+)'/g), (match) => match[1]);
 }
 
 function readExact(fd, length, position) {

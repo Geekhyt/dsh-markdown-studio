@@ -480,7 +480,7 @@ const h = React.createElement;
     return h('span', { className }, icon, h('input', { ref, ...rest }));
   });
   const mockPrimitives: DshPrimitivesModule = {
-    IconCopyOutline16: (props: DshIconProps) => {
+    IconCopyOutlineRegular: (props: DshIconProps) => {
       calls.push('IconCopy:' + String(props.size));
       return h('svg', { 'data-native': 'copy' });
     },

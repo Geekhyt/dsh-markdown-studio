@@ -141,7 +141,6 @@ export interface DshMenuProps {
   compact?: boolean;
   autoFocus?: boolean;
   selection?: 'check' | 'fill';
-  getAnchorRect?: () => DOMRect | null;
   className?: string;
   listClassName?: string;
 }
@@ -203,27 +202,6 @@ export interface DshPrimitivesModule extends Record<string, unknown> {
   IconFlatListOutlineRegular?: ComponentType<DshIconProps>;
   IconPersonalizationOutlineRegular?: ComponentType<DshIconProps>;
   IconClockOutlineRegular?: ComponentType<DshIconProps>;
-  IconSearchOutline16?: ComponentType<DshIconProps>;
-  IconSettingsOutline16?: ComponentType<DshIconProps>;
-  IconEllipsisOutline16?: ComponentType<DshIconProps>;
-  IconPlusOutline16?: ComponentType<DshIconProps>;
-  IconCheckOutline16?: ComponentType<DshIconProps>;
-  IconCheckOutline14?: ComponentType<DshIconProps>;
-  IconCloseOutline16?: ComponentType<DshIconProps>;
-  IconCopyOutline16?: ComponentType<DshIconProps>;
-  IconRefreshOutline16?: ComponentType<DshIconProps>;
-  IconEditOutline16?: ComponentType<DshIconProps>;
-  IconLinkOutline16?: ComponentType<DshIconProps>;
-  IconTrashOutline16?: ComponentType<DshIconProps>;
-  IconWarningOutline16?: ComponentType<DshIconProps>;
-  IconDownloadOutline16?: ComponentType<DshIconProps>;
-  IconFullscreenOutline16?: ComponentType<DshIconProps>;
-  IconCodeOutline16?: ComponentType<DshIconProps>;
-  IconFolderOpenOutline16?: ComponentType<DshIconProps>;
-  IconFolderClose16?: ComponentType<DshIconProps>;
-  IconQuestionOutline14?: ComponentType<DshIconProps>;
-  IconArchiveOutline20?: ComponentType<DshIconProps>;
-  IconSparkle16?: ComponentType<DshIconProps>;
 }
 
 export type DivProps = HTMLAttributes<HTMLDivElement>;
