@@ -197,16 +197,34 @@ const SAFE_AUTH_CODES = new Set([
   'HTTP_401',
 ]);
 const DSH_AUTH_ALIASES = new Set(['AUTH', 'MISSING_CREDENTIAL', 'INVALID_CREDENTIAL']);
-const SAFE_RATE_CODES = new Set(['QUOTA', 'RATE_LIMIT', 'RATE_LIMITED', 'QUOTA_EXCEEDED', 'HTTP_429']);
-const SAFE_OTHER_CODES = new Set(['OUTPUT_TRUNCATED', 'ABORTED', 'LLM_ERROR', 'MODEL_UNCONFIGURED']);
+const SAFE_RATE_CODES = new Set(['QUOTA', 'ACCOUNT_QUOTA', 'RATE_LIMIT', 'RATE_LIMITED', 'QUOTA_EXCEEDED', 'HTTP_429']);
+const SAFE_OTHER_CODES = new Set([
+  'OUTPUT_TRUNCATED',
+  'ABORTED',
+  'LLM_ERROR',
+  'MODEL_UNCONFIGURED',
+  'CONTENT_REFUSED',
+  'ACCOUNT_AUTH_REQUIRED',
+]);
+const STREAM_INTERRUPTED_CODES = new Set(['TIMEOUT', 'EMPTY_RESPONSE', 'TRANSPORT', 'STREAM_CLOSED']);
 
 function classifyLlmFailure(rawCode: string, rawMsg: string): AiHostError | null {
-  if (SAFE_AUTH_CODES.has(rawCode) || AUTH_STREAM_ERR_RE.test(rawMsg)) {
-    const mapped = SAFE_AUTH_CODES.has(rawCode) && !DSH_AUTH_ALIASES.has(rawCode) ? rawCode : 'API_KEY_MISSING';
+  if (rawCode === 'CONTENT_REFUSED') {
+    return new AiHostError('CONTENT_REFUSED', '模型拒绝处理当前内容，请调整选区后重试');
+  }
+  if (rawCode === 'ACCOUNT_SIGN_IN_REQUIRED' || rawCode === 'ACCOUNT_TOKEN_INVALID') {
+    return new AiHostError(
+      'ACCOUNT_AUTH_REQUIRED',
+      '宿主账号登录已失效或未登录',
+      '请在 DeepSeek Harness 账号设置中重新登录。',
+    );
+  }
+  if (SAFE_AUTH_CODES.has(rawCode)) {
+    const mapped = DSH_AUTH_ALIASES.has(rawCode) ? 'API_KEY_MISSING' : rawCode;
     return new AiHostError(mapped, '模型鉴权失败或未配置 API Key', '请检查 DeepSeek Harness 模型设置。');
   }
-  if (SAFE_RATE_CODES.has(rawCode) || RATE_STREAM_ERR_RE.test(rawMsg)) {
-    const mapped = rawCode === 'QUOTA' || !SAFE_RATE_CODES.has(rawCode) ? 'RATE_LIMITED' : rawCode;
+  if (SAFE_RATE_CODES.has(rawCode)) {
+    const mapped = rawCode === 'QUOTA' || rawCode === 'ACCOUNT_QUOTA' ? 'RATE_LIMITED' : rawCode;
     return new AiHostError(mapped, '模型请求受限或额度不足，请稍后重试');
   }
   if (rawCode === 'CONTEXT_WINDOW_EXCEEDED') {
@@ -219,8 +237,14 @@ function classifyLlmFailure(rawCode: string, rawMsg: string): AiHostError | null
       '请在 DeepSeek Harness 设置中重新选择模型。',
     );
   }
-  if (rawCode === 'TIMEOUT' || rawCode === 'EMPTY_RESPONSE' || rawCode === 'TRANSPORT') {
+  if (STREAM_INTERRUPTED_CODES.has(rawCode)) {
     return new AiHostError('STREAM_INTERRUPTED', '模型响应超时或连接中断，请重试');
+  }
+  if (AUTH_STREAM_ERR_RE.test(rawMsg)) {
+    return new AiHostError('API_KEY_MISSING', '模型鉴权失败或未配置 API Key', '请检查 DeepSeek Harness 模型设置。');
+  }
+  if (RATE_STREAM_ERR_RE.test(rawMsg)) {
+    return new AiHostError('RATE_LIMITED', '模型请求受限或额度不足，请稍后重试');
   }
   return null;
 }

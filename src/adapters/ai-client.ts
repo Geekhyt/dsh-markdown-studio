@@ -49,6 +49,8 @@ const AI_ERROR_CODE_KEYS: Record<string, string> = {
   OUTPUT_TRUNCATED: 'err.aiOutputTruncated',
   MODEL_UNCONFIGURED: 'err.aiModelUnconfigured',
   LLM_UNAVAILABLE: 'err.aiLlmUnavailable',
+  CONTENT_REFUSED: 'err.aiContentRefused',
+  ACCOUNT_AUTH_REQUIRED: 'err.aiAccountAuth',
   BODY_TOO_LARGE: 'err.bodyTooLarge',
   BAD_JSON: 'err.badJson',
   LOOPBACK_ONLY: 'err.loopbackOnly',
@@ -67,7 +69,14 @@ const AUTH_ERROR_CODES = new Set([
   'HTTP_401',
 ]);
 
-const RATE_LIMIT_CODES = new Set(['QUOTA', 'RATE_LIMIT', 'RATE_LIMITED', 'QUOTA_EXCEEDED', 'HTTP_429']);
+const RATE_LIMIT_CODES = new Set([
+  'QUOTA',
+  'ACCOUNT_QUOTA',
+  'RATE_LIMIT',
+  'RATE_LIMITED',
+  'QUOTA_EXCEEDED',
+  'HTTP_429',
+]);
 
 const GENERIC_UPSTREAM_CODES = new Set(['', 'AI_ERROR', 'LLM_ERROR', 'INTERNAL']);
 

@@ -958,6 +958,46 @@ await check('formatAiClientError prioritizes structured error codes over loose s
     'err.aiRouteNotLoaded',
     'ROUTE_NOT_LOADED maps cleanly via i18n key without hardcoded Chinese',
   );
+  assert.equal(
+    formatAiClientError(new AiClientError('CONTENT_REFUSED', 'declined'), t),
+    'err.aiContentRefused',
+    'CONTENT_REFUSED maps to err.aiContentRefused',
+  );
+  assert.equal(
+    formatAiClientError(new AiClientError('ACCOUNT_AUTH_REQUIRED', 'sign in'), t),
+    'err.aiAccountAuth',
+    'ACCOUNT_AUTH_REQUIRED maps to err.aiAccountAuth',
+  );
+  assert.equal(
+    formatAiClientError(new AiClientError('ACCOUNT_QUOTA', 'quota'), t),
+    'err.aiRateLimited',
+    'ACCOUNT_QUOTA maps to err.aiRateLimited',
+  );
+});
+
+await check('AiHostService maps DSH 0.4.0-rc.1 LLM failure codes without misclassifying account errors', async () => {
+  const cases = [
+    { rawCode: 'CONTENT_REFUSED', rawMsg: 'policy refusal', expected: 'CONTENT_REFUSED' },
+    { rawCode: 'ACCOUNT_SIGN_IN_REQUIRED', rawMsg: 'sign in required', expected: 'ACCOUNT_AUTH_REQUIRED' },
+    { rawCode: 'ACCOUNT_TOKEN_INVALID', rawMsg: 'Unauthorized: invalid token', expected: 'ACCOUNT_AUTH_REQUIRED' },
+    { rawCode: 'ACCOUNT_QUOTA', rawMsg: 'Unauthorized: account quota exhausted', expected: 'RATE_LIMITED' },
+    { rawCode: 'STREAM_CLOSED', rawMsg: 'connection dropped', expected: 'STREAM_INTERRUPTED' },
+  ];
+  for (const item of cases) {
+    const svc = new AiHostService({
+      getLlm: () => ({
+        async *stream(): AsyncIterable<HostLlmChunk> {
+          yield { type: 'finish', reason: { kind: 'error', failure: { code: item.rawCode, message: item.rawMsg } } };
+        },
+      }),
+      getDefaultModel: () => ({ currentSelection: () => ({ provider: 'deepseek-account', model: 'deepseek-chat' }) }),
+    });
+    await assert.rejects(
+      () => svc.stream({ system: '', prompt: 'hi' }, () => {}),
+      (err: unknown) => err instanceof AiHostError && err.code === item.expected,
+      `${item.rawCode} maps to ${item.expected}`,
+    );
+  }
 });
 
 await check('G5 regressions: patch overlap, YAML block scalars, stale provider fallback & HTTP 401 JSON', async () => {
