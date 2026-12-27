@@ -5,6 +5,7 @@ import {
   clampActionLabel,
   headerValue,
   type HostAuthChecker,
+  type HostPeerScope,
   isAllowedOrigin,
   isJsonContentType,
   isLoopbackReq,
@@ -21,7 +22,12 @@ function writeNdjson(res: ServerResponse, event: Record<string, unknown>): void 
   res.write(JSON.stringify(event) + '\n');
 }
 
-function verifyRequestEnvelope(req: IncomingMessage, res: ServerResponse, checkAuth?: HostAuthChecker): boolean {
+function verifyRequestEnvelope(
+  req: IncomingMessage,
+  res: ServerResponse,
+  checkAuth?: HostAuthChecker,
+  peer?: HostPeerScope,
+): boolean {
   if (req.method !== 'POST') {
     sendJson(
       res,
@@ -42,7 +48,7 @@ function verifyRequestEnvelope(req: IncomingMessage, res: ServerResponse, checkA
     sendJson(res, 403, { ok: false, error: { code: 'ORIGIN_REJECTED', message: '请求来源不被允许' } });
     return false;
   }
-  if (!checkHostAuthJson(req, res, checkAuth)) return false;
+  if (!checkHostAuthJson(req, res, checkAuth, peer)) return false;
   if (!isJsonContentType(headerValue(req.headers['content-type']))) {
     sendJson(res, 415, { ok: false, error: { code: 'CONTENT_TYPE_REQUIRED', message: '需要 application/json 请求' } });
     return false;
@@ -141,14 +147,14 @@ export function createAiRoute(options: {
   maxBodyBytes?: number;
   signal?: AbortSignal;
   checkAuth?: HostAuthChecker;
-}): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
+}): (req: IncomingMessage, res: ServerResponse, peer?: HostPeerScope) => Promise<void> {
   const service = options.service;
   const maxBodyBytes = options.maxBodyBytes || MAX_AI_BODY_BYTES;
   const teardownSignal = options.signal;
 
-  return async function aiRoute(req, res) {
+  return async function aiRoute(req, res, peer) {
     try {
-      if (!verifyRequestEnvelope(req, res, options.checkAuth)) return;
+      if (!verifyRequestEnvelope(req, res, options.checkAuth, peer)) return;
       const body = await readJsonObjectBody(req, maxBodyBytes);
       const action = typeof body.action === 'string' ? body.action : '';
       if (action === 'ai.status') {

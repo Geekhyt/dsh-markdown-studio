@@ -318,10 +318,17 @@ const mutations: Mutation[] = [
     test: 'test/dom.test.ts',
   },
   {
-    name: 'enforce DSH host connection.requestRejection auth check on HTTP routes',
+    name: 'enforce DSH host owner peer and legacy requestRejection auth check on JSON HTTP routes',
     file: 'host/http/routes.ts',
-    find: 'const rejection = checkAuth?.(req);\n  if (rejection === undefined) return true;',
-    replace: 'const rejection = checkAuth?.(req);\n  if (rejection === undefined || true) return true;',
+    find: 'const rejection = checkAuth?.(req, peer);\n  if (rejection === undefined) return true;',
+    replace: 'const rejection = checkAuth?.(req, peer);\n  if (rejection === undefined || true) return true;',
+    test: 'test/host.test.ts',
+  },
+  {
+    name: 'enforce DSH host owner peer and legacy requestRejection auth check on asset routes',
+    file: 'host/http/routes.ts',
+    find: 'const rejection = checkAuth?.(req, peer);\n  if (rejection !== undefined) {',
+    replace: 'const rejection = checkAuth?.(req, peer);\n  if (false && rejection !== undefined) {',
     test: 'test/host.test.ts',
   },
   {

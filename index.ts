@@ -32,7 +32,11 @@ export function apply(ctx: HostContext): void {
   const home = process.env.DSH_HOME || path.join(os.homedir(), '.dsh');
   const storageDir = resolveStorageDir(home);
   const service = new ImageHostService({ storageDir });
-  const checkAuth: HostAuthChecker = function (req) {
+  const checkAuth: HostAuthChecker = function (req, peer) {
+    if (peer !== undefined) {
+      if (peer.signal?.aborted) return 401;
+      return peer.principal?.kind === 'owner' ? undefined : 403;
+    }
     const conn =
       (ctx.get ? ctx.get<HostConnectionService>('connection') : undefined) ||
       (ctx.connection as HostConnectionService | undefined);
@@ -79,20 +83,31 @@ export function apply(ctx: HostContext): void {
       }
     });
     try {
-      disposers.push(ctx.webServer.register({ kind: 'exact', path: ROUTE_PATH, handler: apiHandler }));
+      disposers.push(
+        ctx.webServer.register({ kind: 'exact', path: ROUTE_PATH, auth: 'required', handler: apiHandler }),
+      );
       // DeepSeek Harness `webServer` matches `kind: 'prefix'` via `pathname === prefix || pathname.startsWith(prefix + '/')`,
       // so the registered prefix must omit the trailing slash (otherwise DSH checks `//`).
       disposers.push(
         ctx.webServer.register({
           kind: 'prefix',
           path: ASSET_PREFIX.replace(/\/+$/, ''),
+          auth: 'required',
           handler: assetHandler,
         }),
       );
-      disposers.push(ctx.webServer.register({ kind: 'exact', path: MERMAID_PATH, handler: mermaidHandler }));
-      disposers.push(ctx.webServer.register({ kind: 'exact', path: MATH_PATH, handler: mathHandler }));
-      disposers.push(ctx.webServer.register({ kind: 'exact', path: DARKMODE_PATH, handler: darkmodeHandler }));
-      disposers.push(ctx.webServer.register({ kind: 'exact', path: AI_ROUTE_PATH, handler: aiHandler }));
+      disposers.push(
+        ctx.webServer.register({ kind: 'exact', path: MERMAID_PATH, auth: 'required', handler: mermaidHandler }),
+      );
+      disposers.push(
+        ctx.webServer.register({ kind: 'exact', path: MATH_PATH, auth: 'required', handler: mathHandler }),
+      );
+      disposers.push(
+        ctx.webServer.register({ kind: 'exact', path: DARKMODE_PATH, auth: 'required', handler: darkmodeHandler }),
+      );
+      disposers.push(
+        ctx.webServer.register({ kind: 'exact', path: AI_ROUTE_PATH, auth: 'required', handler: aiHandler }),
+      );
     } catch (error) {
       void rollback();
       throw error;

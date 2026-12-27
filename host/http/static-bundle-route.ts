@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { headerValue, type HostAuthChecker, isLoopbackHostHeader, isLoopbackReq } from './routes';
+import { headerValue, type HostAuthChecker, type HostPeerScope, isLoopbackHostHeader, isLoopbackReq } from './routes';
 
 export interface StaticBundleRouteOptions {
   bundledFile: string;
@@ -48,7 +48,7 @@ function etagMatches(header: string, etag: string): boolean {
 
 export function createStaticBundleRoute(
   options: StaticBundleRouteOptions,
-): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
+): (req: IncomingMessage, res: ServerResponse, peer?: HostPeerScope) => Promise<void> {
   let cache: CachedBundle | null = null;
   if (options.signal) {
     options.signal.addEventListener(
@@ -71,14 +71,18 @@ export function createStaticBundleRoute(
     return next;
   }
 
-  return async function staticBundleRoute(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  return async function staticBundleRoute(
+    req: IncomingMessage,
+    res: ServerResponse,
+    peer?: HostPeerScope,
+  ): Promise<void> {
     const headOnly = req.method === 'HEAD';
     const host = headerValue(req.headers.host);
     if (!isLoopbackReq(req) || !isLoopbackHostHeader(host)) {
       sendPlain(res, 403, 'loopback only', headOnly);
       return;
     }
-    const rejection = options.checkAuth?.(req);
+    const rejection = options.checkAuth?.(req, peer);
     if (rejection !== undefined) {
       sendPlain(res, rejection, rejection === 401 ? 'unauthorized' : 'forbidden', headOnly);
       return;
