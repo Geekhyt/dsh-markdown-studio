@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import { build } from 'esbuild';
 import pixelmatch from 'pixelmatch';
 import { chromium } from 'playwright';
 import { PNG } from 'pngjs';
@@ -51,7 +52,6 @@ function makeSmokeHtml(localeId: 'zh' | 'en' = 'zh'): string {
   };
 </script>
 <script src="/react.js"></script>
-<script src="/react-dom.js"></script>
 <script src="/client.js"></script>
 <script>
   const dict = {};
@@ -99,11 +99,36 @@ function makeSmokeHtml(localeId: 'zh' | 'en' = 'zh'): string {
 </script></body></html>`;
 }
 
+const reactBundleResult = await build({
+  stdin: {
+    contents: [
+      "const React = require('react');",
+      "const ReactDOM = require('react-dom');",
+      "const { createRoot } = require('react-dom/client');",
+      'window.React = React;',
+      'window.ReactDOM = Object.assign({}, ReactDOM, { createRoot });',
+    ].join('\n'),
+    resolveDir: root,
+    loader: 'js',
+  },
+  bundle: true,
+  write: false,
+  format: 'iife',
+  platform: 'browser',
+  define: { 'process.env.NODE_ENV': '"development"' },
+});
+const reactBundleJs = reactBundleResult.outputFiles[0].text;
+
 const server = http.createServer((req, res) => {
   const url = (req.url || '/').split('?')[0];
   if (url === '/' || url === '/en') {
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
     res.end(makeSmokeHtml(url === '/en' ? 'en' : 'zh'));
+    return;
+  }
+  if (url === '/react.js') {
+    res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8' });
+    res.end(reactBundleJs);
     return;
   }
   const files: Record<string, { path: string; type: string }> = {
@@ -125,14 +150,6 @@ const server = http.createServer((req, res) => {
       type: 'text/javascript; charset=utf-8',
     },
     '/axe.js': { path: path.join(root, 'node_modules/axe-core/axe.min.js'), type: 'text/javascript; charset=utf-8' },
-    '/react.js': {
-      path: path.join(root, 'node_modules/react/umd/react.development.js'),
-      type: 'text/javascript; charset=utf-8',
-    },
-    '/react-dom.js': {
-      path: path.join(root, 'node_modules/react-dom/umd/react-dom.development.js'),
-      type: 'text/javascript; charset=utf-8',
-    },
   };
   const file = files[url];
   if (!file) {
