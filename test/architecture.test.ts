@@ -683,8 +683,8 @@ assert.ok(
 
 // Modal header row & keyboard-accessible library row actions invariants (G6).
 assert.ok(
-  CHROME_CSS.includes('.mdstudio-modal-content > div:last-child:not(.mdstudio-modal-head)'),
-  'CHROME_CSS must exclude .mdstudio-modal-head from column flex-1 stacking rule',
+  CHROME_CSS.includes('.mdstudio-modal-content > div:last-child:not(.mdstudio-modal-head):not(:first-child)'),
+  'CHROME_CSS must exclude both .mdstudio-modal-head and first-child native DSH modal header from column flex-1 stacking rule',
 );
 assert.equal(
   /\.mdstudio-library-row:not\(\.is-trash-row\)\s+\.mdstudio-library-row-actions\s*\{[^}]*display\s*:\s*none/.test(

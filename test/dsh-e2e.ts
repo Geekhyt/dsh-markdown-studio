@@ -785,12 +785,21 @@ try {
   const dangerModalCheck = await page.evaluate((buttonPattern) => {
     const dialog = document.querySelector('[role="dialog"]') as HTMLElement | null;
     const buttonModRe = new RegExp(buttonPattern);
+    const title = dialog?.querySelector('h2') as HTMLElement | null;
+    const closeBtn = dialog?.querySelector(
+      'button[aria-label="关闭"], button[aria-label="Close"]',
+    ) as HTMLElement | null;
+    const titleRect = title?.getBoundingClientRect();
+    const closeRect = closeBtn?.getBoundingClientRect();
     return {
       hasWarnIcon: Boolean(dialog?.querySelector('svg[data-icon*="warning"]')),
       nativeFooterButtons: dialog
         ? Array.from(dialog.querySelectorAll('button')).filter((el) => buttonModRe.test(el.getAttribute('class') || ''))
             .length
         : 0,
+      closeAlignedWithTitle: Boolean(
+        titleRect && closeRect && closeRect.left > titleRect.left && Math.abs(closeRect.top - titleRect.top) <= 12,
+      ),
     };
   }, cssModulePattern('button'));
   assert.equal(
@@ -799,6 +808,11 @@ try {
     'danger confirm dialog renders native DSH Modal tone="warning" icon',
   );
   assert.equal(dangerModalCheck.nativeFooterButtons, 2, 'danger confirm dialog renders native DSH footer Buttons');
+  assert.equal(
+    dangerModalCheck.closeAlignedWithTitle,
+    true,
+    'danger confirm dialog keeps native DSH Modal close button aligned in the top-right header row',
+  );
   await page.keyboard.press('Escape');
   await page.waitForSelector('[role="dialog"]', { state: 'detached', timeout: 3000 });
 
