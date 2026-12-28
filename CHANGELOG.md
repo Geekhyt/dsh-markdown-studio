@@ -2,6 +2,21 @@
 
 All notable changes to `dsh-markdown-studio` are documented in this file.
 
+## [0.1.26] - 2026-12-28
+
+### Fixed
+- **DeepSeek Harness `0.4.x` Owner-Peer HTTP Authentication (`index.ts`, `host/http/*.ts`, `src/types/dsh.ts`)**: Replaced the removed `connection.requestRejection` check with DSH `0.4.x` route-level `auth: 'required'` and handler-side `peer.type === 'owner'` verification (falling back cleanly to legacy `requestRejection` on `0.2.x` hosts) across all 6 plugin HTTP routes (`wechat`, `assets`, `ai`, `math.js`, `mermaid.js`, `darkmode.js`). Added unit, AST, and mutation coverage (`test/host.test.ts`, `test/architecture.test.ts`, `scripts/mutation-smoke.ts`).
+- **DSH `0.4.x` LLM Error Taxonomy Mapping (`host/application/ai-service.ts`, `src/adapters/ai-client.ts`, `src/locales/ui-strings.ts`)**: Mapped DSH `0.4.x` `LlmFailure.code` values (`REFUSAL`, `AUTH_REQUIRED`, `SESSION_EXPIRED`, `STREAM_CLOSED`) to structured AI error codes (`refusal`, `auth_required`, `stream_closed`) with bilingual Chinese and English UI feedback (`test/writing-skills.test.ts`, `test/host-client.test.ts`).
+- **Native DSH Modal Header Row Alignment (`src/ui/styles.ts`, `test/architecture.test.ts`, `test/dsh-e2e.ts`)**: Appended `:not(:first-child)` to `.mdstudio-modal-content > div:last-child:not(.mdstudio-modal-head)` so native DSH confirmation modals without body content keep their `×` close button aligned horizontally in the top-right header row rather than stacked under the title.
+- **DSH `0.4.x` Host API Audit & CSS Module Compatibility (`scripts/check-host-api.mjs`, `test/dsh-e2e.ts`)**: Updated `check:host-api` to parse the ASAR binary index and scan only compiled `@deepseek-ai/*/lib/*.js` bundles (eliminating false positives from bundled docs) while verifying all 21 host extension seams, and updated `test/dsh-e2e.ts` to match DSH `0.4.x` `<hash>_<local>` CSS Module class names alongside legacy `_<local>_<hash>` names.
+
+### Changed
+- **UI Primitive & CSS Token Cleanup (`src/types/dsh-primitives.ts`, `src/ui/dsh-primitives.ts`, `src/ui/styles.ts`, `test/dsh-primitives.test.ts`)**: Removed 21 unused size-suffixed legacy DSH icon names, the dead `getAnchorRect` menu helper, and the nonexistent `--dsw-alias-button-danger-fill` CSS variable reference (keeping the `#c81e1e` high-contrast danger button fill).
+- **React 19.3 Dev/Test Alignment (`package.json`, `package-lock.json`, `test/browser-smoke.ts`)**: Upgraded dev/test `react` and `react-dom` to `19.3.1` (`@types/react` `^19.3.4`) to match DSH `0.4.x`'s bundled React 19.3 runtime, and updated `test/browser-smoke.ts` to bundle an in-memory React 19 IIFE shim instead of the removed React 18 UMD bundle.
+
+### Verification
+- All release gates passed locally: `format` / `lint` / `typecheck` (174 files, 0 errors, 0 warnings), `check:host-api` (6 platform modules, 11 primitives, 33 primary icons, 21 seams against DSH `0.4.0-rc.1`), `licenses:check` (81 packages), `verify:models` (1,492 Overlay + 57,984 FileSession states, zero truncation), `mutation` (`64/64` killed), `quality` (`94.65%` statements / `89.36%` branches / `96.15%` functions; `2,731` AST functions `<= CRAP 30`; 6/6 raw+gzip budgets with `dist/client.js` `6.1 / 2.7 KiB` and `dist/client.studio.js` `1068.2 / 322.9 KiB`), `test:browser`, `test:dsh`, `npm pack --dry-run` (21 files), and a 16-scene live visual verification on DeepSeek Harness `0.4.0-rc.1` across Chinese light/dark, macOS 720px narrow window, Plugin Manager hot disable/re-enable, and English hosts (`16/16` passed, `0` page/console/HTTP errors).
+
 ## [0.1.25] - 2026-12-05
 
 ### Added
