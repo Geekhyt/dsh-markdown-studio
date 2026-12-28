@@ -21,40 +21,40 @@ import type {
 } from '../types/dsh-primitives';
 import { createIcon, type IconName } from './icons';
 
-const PRIMITIVE_ICON_KEYS: Partial<Record<IconName, readonly (keyof DshPrimitivesModule)[]>> = {
-  search: ['IconSearchOutlineRegular', 'IconSearchOutline16'],
-  sliders: ['IconSlidersTwoOutlineRegular', 'IconSettingsOutlineRegular', 'IconSettingsOutline16'],
-  more: ['IconEllipsisOutlineRegular', 'IconEllipsisOutline16'],
-  filePlus: ['IconPlusOutlineRegular', 'IconPlusOutline16'],
-  check: ['IconCheckOutlineRegular', 'IconCheckOutline16'],
-  checkSquare: ['IconChecklistOutlineRegular'],
-  close: ['IconCloseOutlineRegular', 'IconCloseOutline16'],
-  copy: ['IconCopyOutlineRegular', 'IconCopyOutline16'],
-  refresh: ['IconRefreshOutlineRegular', 'IconRefreshOutline16'],
-  pencil: ['IconEditOutlineRegular', 'IconEditOutline16'],
-  link: ['IconLinkOutlineRegular', 'IconLinkOutline16'],
-  trash: ['IconTrashOutlineRegular', 'IconTrashOutline16'],
-  alert: ['IconWarningOutlineRegular', 'IconWarningOutline16'],
-  info: ['IconInfoOutlineRegular'],
-  save: ['IconSaveOutlineRegular'],
-  download: ['IconDownloadOutlineRegular', 'IconDownloadOutline16'],
-  fileInput: ['IconUploadOutlineRegular'],
-  focus: ['IconFullscreenOutlineRegular', 'IconFullscreenOutline16'],
-  code: ['IconInspectOutlineRegular'],
-  folder: ['IconFolderCloseRegular', 'IconFolderClose16'],
-  folderOpen: ['IconFolderOpenOutlineRegular', 'IconFolderOpenOutline16'],
-  workspaceTree: ['IconWorkspaceTreeOutlineRegular'],
-  help: ['IconQuestionOutlineRegular', 'IconQuestionOutline14'],
-  archive: ['IconArchiveOutlineRegular', 'IconArchiveOutline20'],
-  sparkles: ['IconSparkleRegular', 'IconSparkle16'],
-  eye: ['IconEyeOutlineRegular'],
-  split: ['IconCompareSplitOutlineRegular'],
-  fileText: ['IconBrowseOutlineRegular'],
-  listBullet: ['IconFlatListOutlineRegular'],
-  history: ['IconClockOutlineRegular'],
-  chevronDown: ['IconChevronDownOutlineRegular'],
-  chevronRight: ['IconChevronRightOutlineRegular'],
-  dragHandle: ['IconDragHandleOutlineRegular'],
+const PRIMITIVE_ICON_KEYS: Partial<Record<IconName, keyof DshPrimitivesModule>> = {
+  search: 'IconSearchOutlineRegular',
+  sliders: 'IconSlidersTwoOutlineRegular',
+  more: 'IconEllipsisOutlineRegular',
+  filePlus: 'IconPlusOutlineRegular',
+  check: 'IconCheckOutlineRegular',
+  checkSquare: 'IconChecklistOutlineRegular',
+  close: 'IconCloseOutlineRegular',
+  copy: 'IconCopyOutlineRegular',
+  refresh: 'IconRefreshOutlineRegular',
+  pencil: 'IconEditOutlineRegular',
+  link: 'IconLinkOutlineRegular',
+  trash: 'IconTrashOutlineRegular',
+  alert: 'IconWarningOutlineRegular',
+  info: 'IconInfoOutlineRegular',
+  save: 'IconSaveOutlineRegular',
+  download: 'IconDownloadOutlineRegular',
+  fileInput: 'IconUploadOutlineRegular',
+  focus: 'IconFullscreenOutlineRegular',
+  code: 'IconInspectOutlineRegular',
+  folder: 'IconFolderCloseRegular',
+  folderOpen: 'IconFolderOpenOutlineRegular',
+  workspaceTree: 'IconWorkspaceTreeOutlineRegular',
+  help: 'IconQuestionOutlineRegular',
+  archive: 'IconArchiveOutlineRegular',
+  sparkles: 'IconSparkleRegular',
+  eye: 'IconEyeOutlineRegular',
+  split: 'IconCompareSplitOutlineRegular',
+  fileText: 'IconBrowseOutlineRegular',
+  listBullet: 'IconFlatListOutlineRegular',
+  history: 'IconClockOutlineRegular',
+  chevronDown: 'IconChevronDownOutlineRegular',
+  chevronRight: 'IconChevronRightOutlineRegular',
+  dragHandle: 'IconDragHandleOutlineRegular',
 };
 
 const REACT_ELEMENT_SYMBOL = Symbol.for('react.element');
@@ -68,13 +68,9 @@ function isReactComponent<T>(value: unknown): value is T {
 }
 
 function resolveNativeIcon(mod: DshPrimitivesModule | null, name: IconName): ComponentType<DshIconProps> | null {
-  const keys = mod ? PRIMITIVE_ICON_KEYS[name] : undefined;
-  if (!mod || !keys) return null;
-  for (const key of keys) {
-    const candidate = mod[key];
-    if (isReactComponent<ComponentType<DshIconProps>>(candidate)) return candidate;
-  }
-  return null;
+  const key = PRIMITIVE_ICON_KEYS[name];
+  const candidate = mod && key ? mod[key] : undefined;
+  return isReactComponent<ComponentType<DshIconProps>>(candidate) ? candidate : null;
 }
 
 function pickComponent<P>(
@@ -708,10 +704,9 @@ export function createDshBridge(React: typeof ReactNamespace, primitives?: DshPr
     anchorEl: HTMLElement | null,
     align?: 'start' | 'end',
     side?: 'top' | 'bottom' | 'right',
-    getAnchorRect?: () => DOMRect | null,
   ): void {
     if (typeof window === 'undefined') return;
-    const rect = getAnchorRect?.() || (anchorEl ? anchorEl.getBoundingClientRect() : null);
+    const rect = anchorEl ? anchorEl.getBoundingClientRect() : null;
     if (!rect || (!rect.width && !rect.height)) return;
     const vw = window.innerWidth || 1024;
     const vh = window.innerHeight || 768;
@@ -752,13 +747,7 @@ export function createDshBridge(React: typeof ReactNamespace, primitives?: DshPr
       const el = menuElRef.current;
       if (!el) return;
       if (event && event.type === 'scroll' && event.target === el) return;
-      positionFixedMenu(
-        el,
-        panelProps.wrapRef.current || el.parentElement,
-        panelProps.align,
-        panelProps.side,
-        panelProps.getAnchorRect,
-      );
+      positionFixedMenu(el, panelProps.wrapRef.current || el.parentElement, panelProps.align, panelProps.side);
     };
     const closeAndFocusTrigger = function (): void {
       panelProps.onClose();
@@ -786,20 +775,14 @@ export function createDshBridge(React: typeof ReactNamespace, primitives?: DshPr
       function (el: HTMLDivElement | null): void {
         menuElRef.current = el;
         if (!el) return;
-        positionFixedMenu(
-          el,
-          panelProps.wrapRef.current || el.parentElement,
-          panelProps.align,
-          panelProps.side,
-          panelProps.getAnchorRect,
-        );
+        positionFixedMenu(el, panelProps.wrapRef.current || el.parentElement, panelProps.align, panelProps.side);
         if (panelProps.autoFocus !== false && !focusedOnOpenRef.current) {
           focusedOnOpenRef.current = true;
           const first = el.querySelector<HTMLElement>('[role="menuitem"]:not([disabled])');
           if (first) first.focus();
         }
       },
-      [panelProps.align, panelProps.side, panelProps.autoFocus, panelProps.wrapRef, panelProps.getAnchorRect],
+      [panelProps.align, panelProps.side, panelProps.autoFocus, panelProps.wrapRef],
     );
     const onMenuKeyDown = function (event: ReactNamespace.KeyboardEvent<HTMLDivElement>): void {
       if (event.key === 'Tab') {

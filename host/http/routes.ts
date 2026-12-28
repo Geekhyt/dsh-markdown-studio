@@ -13,7 +13,12 @@ export const MAX_BODY_BYTES = 2 * 1024 * 1024;
 const BODY_READ_TIMEOUT_MS = 30_000;
 const HEALTH_READY_WAIT_MS = 1500;
 
-export type HostAuthChecker = (req: IncomingMessage) => 401 | 403 | undefined;
+export interface HostPeerScope {
+  readonly principal?: { readonly kind?: string };
+  readonly signal?: { readonly aborted?: boolean };
+}
+
+export type HostAuthChecker = (req: IncomingMessage, peer?: HostPeerScope) => 401 | 403 | undefined;
 
 export class RequestBodyError extends Error {
   readonly code: 'BODY_TOO_LARGE' | 'REQUEST_TIMEOUT' | 'BAD_JSON';
@@ -192,8 +197,13 @@ export function isAllowedOrigin(origin: string, host: string, site: string): boo
   }
 }
 
-export function checkHostAuthJson(req: IncomingMessage, res: ServerResponse, checkAuth?: HostAuthChecker): boolean {
-  const rejection = checkAuth?.(req);
+export function checkHostAuthJson(
+  req: IncomingMessage,
+  res: ServerResponse,
+  checkAuth?: HostAuthChecker,
+  peer?: HostPeerScope,
+): boolean {
+  const rejection = checkAuth?.(req, peer);
   if (rejection === undefined) return true;
   sendJson(res, rejection, {
     ok: false,
@@ -209,7 +219,12 @@ export function clampActionLabel(action: string): string {
   return action.length > 64 ? action.slice(0, 64) + '…' : action;
 }
 
-function validateImageRequest(req: IncomingMessage, res: ServerResponse, checkAuth?: HostAuthChecker): boolean {
+function validateImageRequest(
+  req: IncomingMessage,
+  res: ServerResponse,
+  checkAuth?: HostAuthChecker,
+  peer?: HostPeerScope,
+): boolean {
   if (req.method !== 'POST') {
     sendJson(
       res,
@@ -238,7 +253,7 @@ function validateImageRequest(req: IncomingMessage, res: ServerResponse, checkAu
     });
     return false;
   }
-  if (!checkHostAuthJson(req, res, checkAuth)) return false;
+  if (!checkHostAuthJson(req, res, checkAuth, peer)) return false;
   if (!isJsonContentType(headerValue(req.headers['content-type']))) {
     sendJson(res, 415, {
       ok: false,
@@ -302,14 +317,14 @@ export function createImageRoute(options: {
   maxBodyBytes?: number;
   checkAuth?: HostAuthChecker;
   readyPromise?: Promise<unknown>;
-}): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
+}): (req: IncomingMessage, res: ServerResponse, peer?: HostPeerScope) => Promise<void> {
   const service = options.service;
   if (!service) throw new Error('createImageRoute needs a service');
   const maxBodyBytes = options.maxBodyBytes || MAX_BODY_BYTES;
 
-  return async function imageRoute(req, res) {
+  return async function imageRoute(req, res, peer) {
     try {
-      if (!validateImageRequest(req, res, options.checkAuth)) return;
+      if (!validateImageRequest(req, res, options.checkAuth, peer)) return;
       const body = await readJsonObjectBody(req, maxBodyBytes);
       await dispatchImageAction(service, body, res, options.readyPromise);
     } catch (error) {
@@ -384,12 +399,13 @@ function guardAssetRequest(
   res: ServerResponse,
   headOnly: boolean,
   checkAuth?: HostAuthChecker,
+  peer?: HostPeerScope,
 ): boolean {
   if (!isLoopbackReq(req) || !isLoopbackHostHeader(headerValue(req.headers.host))) {
     sendAssetText(res, 403, 'loopback only', headOnly);
     return false;
   }
-  const rejection = checkAuth?.(req);
+  const rejection = checkAuth?.(req, peer);
   if (rejection !== undefined) {
     sendAssetText(res, rejection, rejection === 401 ? 'unauthorized' : 'forbidden', headOnly);
     return false;
@@ -404,14 +420,14 @@ function guardAssetRequest(
 export function createAssetRoute(options: {
   service: ImageHostService;
   checkAuth?: HostAuthChecker;
-}): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
+}): (req: IncomingMessage, res: ServerResponse, peer?: HostPeerScope) => Promise<void> {
   const service = options.service;
   if (!service) throw new Error('createAssetRoute needs a service');
 
-  return async function assetRoute(req, res) {
+  return async function assetRoute(req, res, peer) {
     const headOnly = req.method === 'HEAD';
     try {
-      if (!guardAssetRequest(req, res, headOnly, options.checkAuth)) return;
+      if (!guardAssetRequest(req, res, headOnly, options.checkAuth, peer)) return;
       const filename = parseAssetFilename(req, res, headOnly);
       if (filename === null) return;
       const asset = await service.readAsset(filename);

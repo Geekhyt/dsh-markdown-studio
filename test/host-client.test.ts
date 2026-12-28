@@ -171,6 +171,21 @@ assert.equal(
   UI_STRINGS_EN['err.aiRateLimited'],
   'RATE_LIMIT localizes to English rate-limit string',
 );
+assert.equal(
+  formatAiClientError(new AiClientError('CONTENT_REFUSED', 'raw'), tEn),
+  UI_STRINGS_EN['err.aiContentRefused'],
+  'CONTENT_REFUSED localizes to English refusal string',
+);
+assert.equal(
+  formatAiClientError(new AiClientError('ACCOUNT_AUTH_REQUIRED', 'raw'), tEn),
+  UI_STRINGS_EN['err.aiAccountAuth'],
+  'ACCOUNT_AUTH_REQUIRED localizes to English account auth string',
+);
+assert.equal(
+  formatAiClientError(new AiClientError('ACCOUNT_QUOTA', 'raw'), tEn),
+  UI_STRINGS_EN['err.aiRateLimited'],
+  'ACCOUNT_QUOTA localizes to English rate-limit string',
+);
 await assert.rejects(
   () =>
     new AiClient(

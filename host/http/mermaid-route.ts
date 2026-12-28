@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { fileURLToPath } from 'node:url';
-import type { HostAuthChecker } from './routes';
+import type { HostAuthChecker, HostPeerScope } from './routes';
 import { createStaticBundleRoute } from './static-bundle-route';
 
 export const MERMAID_PATH = '/api/markdown-studio/mermaid.js';
@@ -9,7 +9,7 @@ const SOURCE_FALLBACK = fileURLToPath(new URL('../../dist/mermaid.js', import.me
 
 export function createMermaidRoute(
   options: { checkAuth?: HostAuthChecker; signal?: AbortSignal } = {},
-): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
+): (req: IncomingMessage, res: ServerResponse, peer?: HostPeerScope) => Promise<void> {
   return createStaticBundleRoute({
     bundledFile: BUNDLED_FILE,
     sourceFallback: SOURCE_FALLBACK,

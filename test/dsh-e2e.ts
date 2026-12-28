@@ -14,6 +14,10 @@ import { chromium } from 'playwright';
 import { resolveChromiumExecutable } from './chromium-executable';
 
 const root = path.resolve(import.meta.dirname, '..');
+
+function cssModulePattern(local: string): string {
+  return `(?:^|\\s)(?:[A-Za-z0-9_-]+_${local}|_${local}_[A-Za-z0-9_-]+)(?:\\s|$)`;
+}
 const realHome = path.join(os.homedir(), '.dsh');
 const isolatedHome = process.env.DSH_HOME ? '' : fs.mkdtempSync(path.join(os.tmpdir(), 'mdstudio-dsh-e2e-'));
 const home = process.env.DSH_HOME || isolatedHome;
@@ -283,9 +287,14 @@ try {
   await page.waitForSelector('.mdstudio-header-menu', { timeout: 3000 });
   if (process.env.DSH_E2E_HEADER_MENU_SCREENSHOT)
     await page.screenshot({ path: process.env.DSH_E2E_HEADER_MENU_SCREENSHOT });
-  const headerMenuSurface = await page.evaluate(() => {
+  const headerMenuSurface = await page.evaluate((materialPattern) => {
+    const materialRe = new RegExp(materialPattern);
     const menu = document.querySelector('.mdstudio-header-menu') as HTMLElement | null;
-    const mat = menu?.querySelector('[class*="_material_"]') as HTMLElement | null;
+    const mat = menu
+      ? (Array.from(menu.querySelectorAll<HTMLElement>('[class]')).find((el) =>
+          materialRe.test(el.getAttribute('class') || ''),
+        ) ?? null)
+      : null;
     const item = menu?.querySelector('button[role="menuitem"]') as HTMLElement | null;
     if (!menu || !mat || !item) return null;
     const menuStyle = getComputedStyle(menu);
@@ -301,7 +310,7 @@ try {
       itemMinHeight: itemStyle.minHeight,
       itemPadding: itemStyle.padding,
     };
-  });
+  }, cssModulePattern('material'));
   await page.keyboard.press('Escape');
   await page.waitForSelector('.mdstudio-header-menu', { state: 'detached', timeout: 3000 });
 
@@ -315,10 +324,15 @@ try {
     33,
     'format menu lists headings and every format command (including v2 editorial directives)',
   );
-  const formatMenuSurface = await page.evaluate(() => {
+  const formatMenuSurface = await page.evaluate((materialPattern) => {
+    const materialRe = new RegExp(materialPattern);
     const trigger = document.querySelector('.mdstudio-format-trigger') as HTMLElement | null;
     const menu = document.querySelector('.mdstudio-format-menu') as HTMLElement | null;
-    const mat = menu?.querySelector('[class*="_material_"]') as HTMLElement | null;
+    const mat = menu
+      ? (Array.from(menu.querySelectorAll<HTMLElement>('[class]')).find((el) =>
+          materialRe.test(el.getAttribute('class') || ''),
+        ) ?? null)
+      : null;
     const item = menu?.querySelector('button[role="menuitem"]') as HTMLElement | null;
     if (!trigger || !menu || !mat || !item) return null;
     const triggerRect = trigger.getBoundingClientRect();
@@ -337,7 +351,7 @@ try {
       itemPadding: itemStyle.padding,
       belowTrigger: menuRect.top >= triggerRect.bottom,
     };
-  });
+  }, cssModulePattern('material'));
   assert.ok(headerMenuSurface && formatMenuSurface, 'both header and format menus mount native DSH MenuSurface');
   assert.equal(formatMenuSurface.material, 'translucent', 'format menu uses genuine DSH translucent MenuSurface');
   assert.equal(
@@ -695,22 +709,31 @@ try {
 
   await page.locator('button[aria-label="文章库"]').click();
   await page.waitForSelector('[role="dialog"].mdstudio-library-modal', { timeout: 3000 });
-  const nativeLibraryPrimitives = await page.evaluate(() => {
-    const dialog = document.querySelector('[role="dialog"].mdstudio-library-modal') as HTMLElement | null;
-    const row = dialog?.querySelector('.mdstudio-library-row') as HTMLElement | null;
-    if (!dialog || !row) return null;
-    const style = getComputedStyle(dialog);
-    const rowStyle = getComputedStyle(row);
-    return {
-      paddingTop: style.paddingTop,
-      borderRadius: style.borderRadius,
-      headlessNoH2: dialog.querySelector('h2') === null,
-      rowBorderTop: rowStyle.borderTopWidth,
-      nativeButtons: dialog.querySelectorAll('button[class*="_button_"]').length,
-      nativeInputWrap: dialog.querySelectorAll('span[class*="_wrap_"] input').length,
-      noRawSelect: dialog.querySelectorAll('select').length === 0,
-    };
-  });
+  const nativeLibraryPrimitives = await page.evaluate(
+    ([buttonPattern, wrapPattern]) => {
+      const dialog = document.querySelector('[role="dialog"].mdstudio-library-modal') as HTMLElement | null;
+      const row = dialog?.querySelector('.mdstudio-library-row') as HTMLElement | null;
+      if (!dialog || !row) return null;
+      const style = getComputedStyle(dialog);
+      const rowStyle = getComputedStyle(row);
+      const buttonRe = new RegExp(buttonPattern);
+      const wrapRe = new RegExp(wrapPattern);
+      return {
+        paddingTop: style.paddingTop,
+        borderRadius: style.borderRadius,
+        headlessNoH2: dialog.querySelector('h2') === null,
+        rowBorderTop: rowStyle.borderTopWidth,
+        nativeButtons: Array.from(dialog.querySelectorAll('button')).filter((el) =>
+          buttonRe.test(el.getAttribute('class') || ''),
+        ).length,
+        nativeInputWrap: Array.from(dialog.querySelectorAll('span input')).filter((el) =>
+          Boolean(el.parentElement && wrapRe.test(el.parentElement.getAttribute('class') || '')),
+        ).length,
+        noRawSelect: dialog.querySelectorAll('select').length === 0,
+      };
+    },
+    [cssModulePattern('button'), cssModulePattern('wrap')],
+  );
   assert.ok(nativeLibraryPrimitives, 'library modal opens in real DSH');
   assert.equal(nativeLibraryPrimitives.paddingTop, '0px', 'headless native DSH Modal keeps 0px top padding');
   assert.equal(
@@ -759,19 +782,37 @@ try {
   await page.locator('.mdstudio-header button[aria-label="更多"]').click();
   await page.getByRole('menuitem', { name: '清空当前文章' }).click();
   await page.waitForSelector('[role="dialog"]', { timeout: 3000 });
-  const dangerModalCheck = await page.evaluate(() => {
+  const dangerModalCheck = await page.evaluate((buttonPattern) => {
     const dialog = document.querySelector('[role="dialog"]') as HTMLElement | null;
+    const buttonModRe = new RegExp(buttonPattern);
+    const title = dialog?.querySelector('h2') as HTMLElement | null;
+    const closeBtn = dialog?.querySelector(
+      'button[aria-label="关闭"], button[aria-label="Close"]',
+    ) as HTMLElement | null;
+    const titleRect = title?.getBoundingClientRect();
+    const closeRect = closeBtn?.getBoundingClientRect();
     return {
       hasWarnIcon: Boolean(dialog?.querySelector('svg[data-icon*="warning"]')),
-      nativeFooterButtons: dialog ? dialog.querySelectorAll('button[class*="_button_"]').length : 0,
+      nativeFooterButtons: dialog
+        ? Array.from(dialog.querySelectorAll('button')).filter((el) => buttonModRe.test(el.getAttribute('class') || ''))
+            .length
+        : 0,
+      closeAlignedWithTitle: Boolean(
+        titleRect && closeRect && closeRect.left > titleRect.left && Math.abs(closeRect.top - titleRect.top) <= 12,
+      ),
     };
-  });
+  }, cssModulePattern('button'));
   assert.equal(
     dangerModalCheck.hasWarnIcon,
     true,
     'danger confirm dialog renders native DSH Modal tone="warning" icon',
   );
   assert.equal(dangerModalCheck.nativeFooterButtons, 2, 'danger confirm dialog renders native DSH footer Buttons');
+  assert.equal(
+    dangerModalCheck.closeAlignedWithTitle,
+    true,
+    'danger confirm dialog keeps native DSH Modal close button aligned in the top-right header row',
+  );
   await page.keyboard.press('Escape');
   await page.waitForSelector('[role="dialog"]', { state: 'detached', timeout: 3000 });
 

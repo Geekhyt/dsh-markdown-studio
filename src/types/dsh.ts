@@ -37,13 +37,20 @@ export interface ClientPlugin {
   apply(ctx: ClientContext): void;
 }
 
+export interface HostPeerScope {
+  readonly principal?: { readonly kind?: string };
+  readonly signal?: { readonly aborted?: boolean };
+}
+
 export interface HostWebServer {
   register(route: {
     kind: 'exact' | 'prefix';
     path: string;
+    auth?: 'anonymous' | 'required' | 'deny';
     handler: (
       req: import('node:http').IncomingMessage,
       res: import('node:http').ServerResponse,
+      peer?: HostPeerScope,
     ) => void | Promise<void>;
   }): () => void;
 }

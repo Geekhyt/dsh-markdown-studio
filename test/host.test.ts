@@ -840,6 +840,195 @@ try {
       }
     },
   );
+
+  await check(
+    'index.ts apply() enforces auth: required, owner peer checks, aborted peer 401, and legacy fallback',
+    async () => {
+      const pluginEntry = await import('../index');
+      type RegisteredSpec = {
+        kind: 'exact' | 'prefix';
+        path: string;
+        auth?: string;
+        handler: (
+          req: http.IncomingMessage,
+          res: http.ServerResponse,
+          peer?: { principal?: { kind?: string }; signal?: { aborted?: boolean } },
+        ) => void | Promise<void>;
+      };
+      const prevDshHome = process.env.DSH_HOME;
+      const isolatedHome = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-peer-auth-'));
+      const registered = new Map<string, RegisteredSpec>();
+      const cleanups: Array<() => void | Promise<void>> = [];
+      let legacyRejection: 401 | 403 | undefined;
+
+      process.env.DSH_HOME = isolatedHome;
+      try {
+        pluginEntry.apply({
+          connection: {
+            requestRejection: () => legacyRejection,
+          },
+          effect: (fn) => {
+            const ret = fn();
+            if (typeof ret === 'function') cleanups.push(ret);
+          },
+          webServer: {
+            register: (spec) => {
+              registered.set(spec.path, spec as RegisteredSpec);
+              return () => {
+                registered.delete(spec.path);
+              };
+            },
+          },
+        });
+
+        assert.equal(registered.size, 6, 'apply() registers all 6 HTTP routes');
+        for (const [routePath, spec] of registered) {
+          assert.equal(spec.auth, 'required', `route ${routePath} declares auth: 'required'`);
+        }
+
+        const invoke = async (
+          routePath: string,
+          opts: {
+            method: string;
+            url?: string;
+            body?: string;
+            peer?: { principal?: { kind?: string }; signal?: { aborted?: boolean } };
+          },
+        ): Promise<{ status: number; body: string }> => {
+          const spec = registered.get(routePath);
+          assert.ok(spec, `registered route exists for ${routePath}`);
+          const req = (opts.body !== undefined
+            ? Readable.from([Buffer.from(opts.body)])
+            : Readable.from([])) as unknown as http.IncomingMessage;
+          req.method = opts.method;
+          req.url = opts.url ?? routePath;
+          req.headers = {
+            host: '127.0.0.1:3000',
+            origin: 'http://127.0.0.1:3000',
+            ...(opts.body !== undefined ? { 'content-type': 'application/json' } : {}),
+          };
+          Object.defineProperty(req, 'socket', { value: { remoteAddress: '127.0.0.1' } });
+          let status = 200;
+          const chunks: Buffer[] = [];
+          const resState = {
+            headersSent: false,
+            destroyed: false,
+            closed: false,
+            writableEnded: false,
+            get statusCode() {
+              return status;
+            },
+            set statusCode(code: number) {
+              status = code;
+            },
+            setHeader() {},
+            on() {},
+            removeListener() {},
+            writeHead(code: number) {
+              status = code;
+              resState.headersSent = true;
+            },
+            end(chunk?: unknown) {
+              if (chunk !== undefined) {
+                chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
+              }
+              resState.writableEnded = true;
+            },
+          };
+          const res = resState as unknown as http.ServerResponse;
+          await spec.handler(req, res, opts.peer);
+          return { status, body: Buffer.concat(chunks).toString('utf8') };
+        };
+
+        const ownerPeer = { principal: { kind: 'owner' }, signal: { aborted: false } };
+        const viewerPeer = { principal: { kind: 'share-viewer' }, signal: { aborted: false } };
+        const abortedOwnerPeer = { principal: { kind: 'owner' }, signal: { aborted: true } };
+
+        const jsonBody = JSON.stringify({ action: 'health' });
+        const ownerJson = await invoke('/api/markdown-studio/wechat', {
+          method: 'POST',
+          body: jsonBody,
+          peer: ownerPeer,
+        });
+        assert.equal(ownerJson.status, 200, 'owner peer succeeds on JSON route');
+        assert.equal((JSON.parse(ownerJson.body) as { ok: boolean }).ok, true);
+
+        const viewerJson = await invoke('/api/markdown-studio/wechat', {
+          method: 'POST',
+          body: jsonBody,
+          peer: viewerPeer,
+        });
+        assert.equal(viewerJson.status, 403, 'share-viewer peer is rejected with 403 on JSON route');
+
+        const abortedJson = await invoke('/api/markdown-studio/wechat', {
+          method: 'POST',
+          body: jsonBody,
+          peer: abortedOwnerPeer,
+        });
+        assert.equal(abortedJson.status, 401, 'aborted peer is rejected with 401 on JSON route');
+
+        legacyRejection = 401;
+        const legacy401 = await invoke('/api/markdown-studio/wechat', { method: 'POST', body: jsonBody });
+        assert.equal(legacy401.status, 401, 'missing peer falls back to legacy requestRejection 401');
+
+        legacyRejection = 403;
+        const legacy403 = await invoke('/api/markdown-studio/wechat', { method: 'POST', body: jsonBody });
+        assert.equal(legacy403.status, 403, 'missing peer falls back to legacy requestRejection 403');
+
+        legacyRejection = undefined;
+        const ownerGet = await invoke(MATH_PATH, { method: 'HEAD', peer: ownerPeer });
+        assert.equal(ownerGet.status, 200, 'owner peer succeeds on HEAD /math.js route');
+
+        const viewerGet = await invoke(MATH_PATH, { method: 'GET', peer: viewerPeer });
+        assert.equal(viewerGet.status, 403, 'share-viewer peer is rejected with 403 on GET /math.js route');
+
+        const abortedGet = await invoke(MATH_PATH, { method: 'GET', peer: abortedOwnerPeer });
+        assert.equal(abortedGet.status, 401, 'aborted peer is rejected with 401 on GET /math.js route');
+
+        legacyRejection = 403;
+        const legacyGet403 = await invoke(MATH_PATH, { method: 'GET' });
+        assert.equal(
+          legacyGet403.status,
+          403,
+          'missing peer on GET /math.js falls back to legacy requestRejection 403',
+        );
+
+        legacyRejection = undefined;
+        const aiBody = JSON.stringify({ action: 'ai.status' });
+        const ownerAi = await invoke(AI_ROUTE_PATH, { method: 'POST', body: aiBody, peer: ownerPeer });
+        assert.equal(ownerAi.status, 200, 'owner peer succeeds on AI route');
+        const viewerAi = await invoke(AI_ROUTE_PATH, { method: 'POST', body: aiBody, peer: viewerPeer });
+        assert.equal(viewerAi.status, 403, 'share-viewer peer is rejected with 403 on AI route');
+        const abortedAi = await invoke(AI_ROUTE_PATH, { method: 'POST', body: aiBody, peer: abortedOwnerPeer });
+        assert.equal(abortedAi.status, 401, 'aborted peer is rejected with 401 on AI route');
+
+        const assetPrefixPath = ASSET_PREFIX.replace(/\/+$/, '');
+        const sampleAssetUrl = `${ASSET_PREFIX}${SAMPLE_IMAGE_FILENAME}`;
+        const ownerAsset = await invoke(assetPrefixPath, { method: 'HEAD', url: sampleAssetUrl, peer: ownerPeer });
+        assert.equal(ownerAsset.status, 200, 'owner peer succeeds on HEAD /assets/* route');
+        const viewerAsset = await invoke(assetPrefixPath, { method: 'GET', url: sampleAssetUrl, peer: viewerPeer });
+        assert.equal(viewerAsset.status, 403, 'share-viewer peer is rejected with 403 on GET /assets/* route');
+        const abortedAsset = await invoke(assetPrefixPath, {
+          method: 'GET',
+          url: sampleAssetUrl,
+          peer: abortedOwnerPeer,
+        });
+        assert.equal(abortedAsset.status, 401, 'aborted peer is rejected with 401 on GET /assets/* route');
+        legacyRejection = 401;
+        const legacyAsset401 = await invoke(assetPrefixPath, { method: 'GET', url: sampleAssetUrl });
+        assert.equal(
+          legacyAsset401.status,
+          401,
+          'missing peer on GET /assets/* falls back to legacy requestRejection 401',
+        );
+      } finally {
+        for (const cleanup of cleanups) await cleanup();
+        if (prevDshHome === undefined) delete process.env.DSH_HOME;
+        else process.env.DSH_HOME = prevDshHome;
+        await fs.rm(isolatedHome, { recursive: true, force: true });
+      }
+    },
+  );
 } finally {
   routeServer.server.close();
   if (local) await local.stop();

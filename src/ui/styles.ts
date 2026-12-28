@@ -57,7 +57,7 @@ export const CHROME_CSS: string = `:root, body, .mdstudio-root {
   --mdstudio-ui-success: var(--dsw-alias-state-success-primary, #166534);
   --mdstudio-ui-warn: var(--dsw-alias-state-warn-primary, #9a3412);
   --mdstudio-ui-error: var(--dsw-alias-state-error-primary, #c81e1e);
-  --mdstudio-ui-danger-fill: var(--dsw-alias-button-danger-fill, #c81e1e);
+  --mdstudio-ui-danger-fill: #c81e1e;
   --mdstudio-ui-hover: var(--dsw-alias-interactive-bg-hover, rgba(15, 17, 21, 0.055));
   --mdstudio-ui-active: var(--dsw-alias-interactive-bg-active, rgba(15, 17, 21, 0.09));
   --mdstudio-ui-danger-hover: var(--dsw-alias-interactive-bg-hover-danger, rgba(200, 30, 30, 0.08));
@@ -128,7 +128,7 @@ body[data-ds-dark-theme], body[data-ds-dark-theme] .mdstudio-root {
   --mdstudio-ui-success: var(--dsw-alias-state-success-primary, #86efac);
   --mdstudio-ui-warn: var(--dsw-alias-state-warn-primary, #fcd34d);
   --mdstudio-ui-error: var(--dsw-alias-state-error-primary, #fca5a5);
-  --mdstudio-ui-danger-fill: var(--dsw-alias-button-danger-fill, #dc2626);
+  --mdstudio-ui-danger-fill: #dc2626;
   --mdstudio-ui-hover: var(--dsw-alias-interactive-bg-hover, rgba(255, 255, 255, 0.065));
   --mdstudio-ui-active: var(--dsw-alias-interactive-bg-active, rgba(255, 255, 255, 0.11));
   --mdstudio-ui-danger-hover: var(--dsw-alias-interactive-bg-hover-danger, rgba(248, 113, 113, 0.14));
@@ -506,7 +506,7 @@ body[data-ds-dark-theme] .mdstudio-switch.is-on .mdstudio-switch-thumb { backgro
 .mdstudio-modal { color: var(--mdstudio-ui-fg-1); font-family: var(--mdstudio-ui-font-ui); }
 .mdstudio-fallback-modal { width: min(520px, calc(100vw - 32px)); max-height: min(640px, 100%); display: flex; flex-direction: column; overflow: hidden; padding: 20px 24px 24px; border: 0; border-radius: var(--mdstudio-ui-radius-panel); background: var(--mdstudio-ui-modal-bg); box-shadow: var(--mdstudio-ui-shadow-prominent); }
 .mdstudio-modal-content { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
-.mdstudio-modal-content > div:last-child:not(.mdstudio-modal-head) { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.mdstudio-modal-content > div:last-child:not(.mdstudio-modal-head):not(:first-child) { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .mdstudio-modal-head { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 10px; }
 .mdstudio-modal-title { margin: 0; flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 7px; font-size: 16px; font-weight: 500; line-height: 24px; color: var(--mdstudio-ui-fg-1); overflow-wrap: anywhere; }
 .mdstudio-modal-warn-icon { color: var(--mdstudio-ui-warn); flex: none; }
