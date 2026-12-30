@@ -106,7 +106,7 @@
     "dompurify": "^3.5.1",
     "glob": "^14.0.6",
     "katex": "^0.19.1",
-    "minimatch": "^11.0.10",
+    "minimatch": "^11.0.31",
     "qs": "^6.17.1"
   },
   "peerDependencies": {
